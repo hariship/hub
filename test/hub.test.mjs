@@ -27,10 +27,10 @@ test('presets without an end never end', () => {
 
 test('inbox: old messages cleared, cap keeps newest, corrupt lines skipped', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
-  fs.mkdirSync(path.join(home, '.status-hub'));
+  fs.mkdirSync(path.join(home, '.hub'));
   const day = 86_400_000, now = Date.now();
   const e = (daysAgo, text = 'hi') => JSON.stringify({ at: new Date(now - daysAgo * day).toISOString(), chat: 'A', text, action: 'replied' });
-  fs.writeFileSync(path.join(home, '.status-hub', 'inbox.jsonl'), [e(40), e(31), e(5), 'not json', e(1), e(0)].join('\n') + '\n');
+  fs.writeFileSync(path.join(home, '.hub', 'inbox.jsonl'), [e(40), e(31), e(5), 'not json', e(1), e(0)].join('\n') + '\n');
   process.env.HOME = home;
   process.env.INBOX_KEEP_DAYS = '30';
   process.env.INBOX_MAX_MESSAGES = '2';
@@ -38,9 +38,9 @@ test('inbox: old messages cleared, cap keeps newest, corrupt lines skipped', asy
   assert.equal(wa.readInbox().length, 5);          // corrupt line skipped
   assert.equal(wa.cleanupInbox(), 3);              // 40- and 31-day-old gone, then the cap of 2 drops the 5-day one
   assert.equal(wa.readInbox().length, 2);
-  const onDisk = fs.readFileSync(path.join(home, '.status-hub', 'inbox.jsonl'), 'utf8').trim().split('\n');
+  const onDisk = fs.readFileSync(path.join(home, '.hub', 'inbox.jsonl'), 'utf8').trim().split('\n');
   assert.equal(onDisk.length, 2);
-  assert.equal(fs.existsSync(path.join(home, '.status-hub', 'inbox.jsonl.tmp')), false);
+  assert.equal(fs.existsSync(path.join(home, '.hub', 'inbox.jsonl.tmp')), false);
   process.env.INBOX_KEEP_DAYS = '0'; process.env.INBOX_MAX_MESSAGES = '5000';
   assert.equal(wa.cleanupInbox(), 0);              // 0 = keep forever
   fs.rmSync(home, { recursive: true });

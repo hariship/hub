@@ -3,11 +3,11 @@
 # <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 # <swiftbar.hideSwiftBar>true</swiftbar.hideSwiftBar>
-# Status Hub menu-bar item. Symlinked into the SwiftBar plugin folder.
+# Hub menu-bar item. Symlinked into the SwiftBar plugin folder.
 JQ=/opt/homebrew/bin/jq
 REPO_DIR="$(cd "$(dirname "$(readlink "$0" || echo "$0")")/.." && pwd)"
 PORT_ENV="$(grep -E '^PORT=' "$REPO_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2-)"
-HUB="http://127.0.0.1:${STATUS_HUB_PORT:-${PORT_ENV:-7777}}"   # same port as the hub (PORT in .env)
+HUB="http://127.0.0.1:${HUB_PORT:-${PORT_ENV:-7777}}"   # same port as the hub (PORT in .env)
 PRESET_CMD="$(cd "$(dirname "$(readlink "$0" || echo "$0")")/.." && pwd)/bin/preset"
 
 
@@ -17,7 +17,7 @@ icon() { echo "$presets" | $JQ -r --arg p "$1" '.[$p].icon // "⚪️"'; }
 if [[ -z "$s" ]]; then
   echo "⚠️ Hub off | color=#ff6b6b"
   echo "---"
-  echo "Status hub isn't running on $HUB"
+  echo "Hub isn't running on $HUB"
   exit 0
 fi
 

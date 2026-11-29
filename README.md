@@ -1,4 +1,4 @@
-# status-hub
+# Hub
 
 One key press → your availability is updated on **your Slack workspaces and WhatsApp**,
 with WhatsApp auto-replies while you're away, an inbox of what came in, automatic
@@ -32,7 +32,7 @@ an external queue: it's a promise chain that applies one press at a time, plus a
 **Calendar.** **`calendar.js`** also feeds the queue. Every 30 seconds it checks two sources and
 switches you to Meeting during real meetings:
 - **Google Calendar** secret iCal feeds, fetched every 2 minutes
-- **StatusHubCalendar.app**, a separate EventKit helper started by launchd every 60 seconds, which
+- **HubCalendar.app**, a separate EventKit helper started by launchd every 60 seconds, which
   writes macOS Calendar events to a JSON file
 
 **Outputs.**
@@ -43,7 +43,7 @@ switches you to Meeting during real meetings:
   a WebSocket open to WhatsApp's servers as a linked device. It sets your About, sends
   auto-replies, and passes incoming messages back to the hub.
 
-**Storage.** Everything the hub writes lives in **`~/.status-hub/`**:
+**Storage.** Everything the hub writes lives in **`~/.hub/`**:
 - the current state
 - the inbox log
 - who has had a reply or a greeting today
@@ -82,7 +82,7 @@ workspace, away in the other), **Sleep** (until 09:00, then In) and **Personal w
 | Where | How |
 |---|---|
 | Keyboard | Control Option + each preset's `key` (skhd): `bin/gen-hotkeys >> ~/.config/skhd/skhdrc && skhd -r` |
-| Menu bar | SwiftBar plugin `menubar/status-hub.10s.sh`: status, per-target results, calendar, 📥 Inbox |
+| Menu bar | SwiftBar plugin `menubar/hub.10s.sh`: status, per-target results, calendar, 📥 Inbox |
 | Terminal | `st` (show) · `st <preset or alias>`, e.g. `st away`, `st meet` (link `bin/st` into your `PATH`) |
 | Phone | the **Hub** app (PWA) at your Tailscale address, with Status and Inbox tabs (see below) |
 | Calendar | automatic Meeting for real meetings (2+ people, accepted, not all-day/free/declined) |
@@ -98,7 +98,7 @@ bin/install-agent           # launchd: starts at login, restarts on crash (unins
 npm test                    # calendar rules
 ```
 
-Logs: `~/Library/Logs/status-hub/hub.log` and `hub.err.log`. State lives in `~/.status-hub/`.
+Logs: `~/Library/Logs/hub/hub.log` and `hub.err.log`. State lives in `~/.hub/`.
 The menu bar shows 💾 when less than 2 GB of disk is free. If WhatsApp's Chrome dies, the hub restarts it;
 a second copy of the hub exits with a clear "port already in use" message.
 
@@ -112,14 +112,14 @@ hub waits for `Retry-After` (~6 s).
 ### WhatsApp
 
 `WHATSAPP_ENABLED=1`, then open `http://localhost:7777/whatsapp` and scan the QR
-(WhatsApp → Settings → Linked devices). Its own Chrome profile lives in `~/.status-hub/whatsapp/`.
+(WhatsApp → Settings → Linked devices). Its own Chrome profile lives in `~/.hub/whatsapp/`.
 
 - **About** is set with WhatsApp Web's internal `WAWebTextStatusAction.setMyTextStatus`
   (`whatsapp-web.js`' own `setStatus` no longer works). Internal API: may break when WhatsApp
   ships changes; the menu bar shows ❌ WhatsApp if it does.
 - **On demand:** Chrome (~1.4 GB) runs only while auto-reply is active and closes 2 min after **In**.
 - **Settings tab** (Hub app, `/settings`): switch auto-reply On / Log only / Off and change the limits
-  below with a tap; saved in `~/.status-hub/settings.json`, which overrides `.env`.
+  below with a tap; saved in `~/.hub/settings.json`, which overrides `.env`.
 - **Behaves like a person:** "typing…" for a random 3–8 s before each reply, and at most **30 auto-replies
   a day** (`dailyLimit`), then messages are only logged.
 - **Auto-reply** (`WHATSAPP_AUTOREPLY=off|dryrun|on`, or the Settings tab) only answers incoming messages from
@@ -130,7 +130,7 @@ hub waits for `Retry-After` (~6 s).
   Messages that arrive more than `AUTOREPLY_MAX_DELAY_MINUTES` (15) late, e.g. after the Mac slept,
   are logged but not answered, and duplicates are ignored.
 - **Inbox:** `http://localhost:7777/inbox`, every message received while you're not In: a chat list
-  (newest first, 15 at a time); tap one to read it. Stored only in `~/.status-hub/inbox.jsonl`.
+  (newest first, 15 at a time); tap one to read it. Stored only in `~/.hub/inbox.jsonl`.
   Messages are kept `INBOX_KEEP_DAYS` (default 30, `0` = forever), at most `INBOX_MAX_MESSAGES`
   (5000, newest kept); the hub clears older ones at start and once a day. Long messages are cut at 4,000 characters.
 

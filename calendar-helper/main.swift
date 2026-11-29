@@ -1,5 +1,5 @@
-// StatusHubCalendar — reads macOS Calendar (EventKit) for calendars whose name contains
-// --calendar-contains, and writes the next 24 h of events as JSON for status-hub.
+// HubCalendar — reads macOS Calendar (EventKit) for calendars whose name contains
+// --calendar-contains, and writes the next 24 h of events as JSON for the hub.
 // Read-only: it never creates or changes events.
 import EventKit
 import Foundation
@@ -11,7 +11,7 @@ func arg(_ name: String) -> String? {
 }
 let match = arg("--calendar-contains") ?? ""
 let source = arg("--source") ?? "mac"
-let outPath = arg("--out") ?? (NSHomeDirectory() + "/.status-hub/calendar-mac.json")
+let outPath = arg("--out") ?? (NSHomeDirectory() + "/.hub/calendar-mac.json")
 let iso = ISO8601DateFormatter()
 
 func write(_ obj: [String: Any]) {

@@ -1,4 +1,4 @@
-// Status Hub: POST /preset/:name applies a preset to every target.
+// Hub: POST /preset/:name applies a preset to every target.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,7 +32,7 @@ export function configFile(name) {
 const presets = JSON.parse(fs.readFileSync(configFile('presets'), 'utf8'));
 // Times in messages use the Mac's time zone and LOCALE (e.g. en-GB, en-US) if set.
 const fmtTime = (t) => new Date(t).toLocaleTimeString(process.env.LOCALE || undefined, { hour: 'numeric', minute: '2-digit' });
-const STATE_DIR = path.join(os.homedir(), '.status-hub');
+const STATE_DIR = path.join(os.homedir(), '.hub');
 const STATE_FILE = path.join(STATE_DIR, 'state.json');
 
 fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -41,7 +41,7 @@ let state = fs.existsSync(STATE_FILE) ? JSON.parse(fs.readFileSync(STATE_FILE, '
 let busy = Promise.resolve(); // serialise presses so they can't interleave
 
 const saveState = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
-const refreshMenuBar = () => execFile('open', ['-g', 'swiftbar://refreshplugin?name=status-hub'], () => {});
+const refreshMenuBar = () => execFile('open', ['-g', 'swiftbar://refreshplugin?name=hub'], () => {});
 
 async function runTarget(name, fn) {
   const t0 = Date.now();
@@ -395,7 +395,7 @@ async function handleRemote(req, res) {
 
 function portError(port) {
   return (e) => {
-    if (e.code === 'EADDRINUSE') console.error(`[hub] port ${port} is already in use: is another status-hub running? Stop it, or set PORT / REMOTE_PORT in .env.`);
+    if (e.code === 'EADDRINUSE') console.error(`[hub] port ${port} is already in use: is another hub running? Stop it, or set PORT / REMOTE_PORT in .env.`);
     else console.error(`[hub] port ${port}:`, e.message);
     process.exit(1);
   };
@@ -409,7 +409,7 @@ function onListening() {
   startup();
 }
 http.createServer(handle).on('error', portError(PORT))
-  .listen(PORT, '127.0.0.1', () => { console.log(`status-hub on http://127.0.0.1:${PORT}  workspaces=${slack.workspaces().join(',') || '(none)'}`); onListening(); });
+  .listen(PORT, '127.0.0.1', () => { console.log(`hub on http://127.0.0.1:${PORT}  workspaces=${slack.workspaces().join(',') || '(none)'}`); onListening(); });
 http.createServer(handleRemote).on('error', portError(REMOTE_PORT))
   .listen(REMOTE_PORT, '127.0.0.1', () => { console.log(`phone app on http://127.0.0.1:${REMOTE_PORT} (password ${auth.configured() ? 'set' : 'NOT set'})`); onListening(); });
 

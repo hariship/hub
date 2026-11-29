@@ -1,14 +1,14 @@
 #!/bin/bash
-# Install / reinstall the status-hub launchd agent (starts at login, restarts on crash).
+# Install / reinstall the hub launchd agent (starts at login, restarts on crash).
 #   bin/install-agent            install + start
 #   bin/install-agent uninstall  stop + remove
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 envval() { grep -E "^$1=" "$REPO/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
-LABEL="$(envval STATUS_HUB_LABEL)"; LABEL="${LABEL:-dev.status-hub}"
+LABEL="$(envval HUB_LABEL)"; LABEL="${LABEL:-dev.hub}"
 CAL_LABEL="$LABEL.calendar"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-LOGS="$HOME/Library/Logs/status-hub"
+LOGS="$HOME/Library/Logs/hub"
 NODE="$(command -v node)"
 DOMAIN="gui/$(id -u)"
 
@@ -46,9 +46,9 @@ plutil -lint "$PLIST" >/dev/null
 launchctl bootstrap "$DOMAIN" "$PLIST"
 echo "installed $LABEL (node: $NODE)"
 
-# Calendar helper (macOS Calendar → ~/.status-hub/calendar-mac.json every minute), if configured.
+# Calendar helper (macOS Calendar → ~/.hub/calendar-mac.json every minute), if configured.
 CAL_PLIST="$HOME/Library/LaunchAgents/$CAL_LABEL.plist"
-CAL_APP="$HOME/.status-hub/StatusHubCalendar.app/Contents/MacOS/status-hub-calendar"
+CAL_APP="$HOME/.hub/HubCalendar.app/Contents/MacOS/hub-calendar"
 launchctl bootout "$DOMAIN/$CAL_LABEL" 2>/dev/null || true
 CONTAINS="$(envval CAL_MAC_CONTAINS)"
 SOURCE="$(envval CAL_MAC_SOURCE)"

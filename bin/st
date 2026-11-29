@@ -3,7 +3,7 @@
 # st <preset or alias>  → set it   (names and aliases come from presets.json)
 REPO_DIR="$(cd "$(dirname "$(readlink "$0" || echo "$0")")/.." && pwd)"
 PORT_ENV="$(grep -E '^PORT=' "$REPO_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2-)"
-HUB="http://127.0.0.1:${STATUS_HUB_PORT:-${PORT_ENV:-7777}}"   # same port as the hub (PORT in .env)
+HUB="http://127.0.0.1:${HUB_PORT:-${PORT_ENV:-7777}}"   # same port as the hub (PORT in .env)
 DIR="$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)"
 case "${1:-}" in
   ""|show|status)
@@ -19,5 +19,5 @@ case "${1:-}" in
     fi;;
 esac
 out=$(curl -s -m 30 -X POST "$HUB/preset/$p") || { echo "⚠️  hub not running"; exit 1; }
-open -g "swiftbar://refreshplugin?name=status-hub" 2>/dev/null
+open -g "swiftbar://refreshplugin?name=hub" 2>/dev/null
 echo "$out" | /opt/homebrew/bin/jq -r '"→ \(.label)  (\(.totalMs) ms)", (.results[] | "  " + (if .ok == null then "⏳" elif .ok then "✅" else "❌" end) + " " + (.target|sub("slack:";"Slack ")|sub("^whatsapp$";"WhatsApp")) + (if .ok == null then "  updating…" elif .ok == false then "  " + .error else "" end))'

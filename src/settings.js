@@ -1,10 +1,10 @@
 // Settings you can change from the Hub app (Settings tab) without editing files.
-// Saved in ~/.status-hub/settings.json; anything not set there falls back to .env, then to the default.
+// Saved in ~/.hub/settings.json; anything not set there falls back to .env, then to the default.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const FILE = path.join(os.homedir(), '.status-hub', 'settings.json');
+const FILE = path.join(os.homedir(), '.hub', 'settings.json');
 
 // key: [env var, default, validate(value) → cleaned value or throw]
 const num = (min, max) => (v) => {
