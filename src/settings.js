@@ -3,8 +3,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { hubPath } from './paths.js';
 
-const FILE = path.join(os.homedir(), '.hub', 'settings.json');
+const FILE = hubPath('settings.json');
 
 // key: [env var, default, validate(value) → cleaned value or throw]
 const num = (min, max) => (v) => {
@@ -22,6 +23,7 @@ export const SCHEMA = {
   unknownNumbers:     [null, false, (v) => v === true || v === 'true'],
   inboxKeepDays:      ['INBOX_KEEP_DAYS', 30, num(0, 3650)],             // 0 = keep forever
   inboxMaxMessages:   ['INBOX_MAX_MESSAGES', 5000, num(1, 100000)],
+  financeMonths:      ['FINANCE_MONTHS', 1, num(1, 2)],                   // months kept, incl. this one (1 or 2)
 };
 
 let cache = null;

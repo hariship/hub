@@ -7,9 +7,10 @@ import { execFile } from 'node:child_process';
 import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
 import * as settings from './settings.js';
+import { HUB_DIR, hubPath } from './paths.js';
 
 const { Client, LocalAuth } = wweb;
-const DIR = path.join(os.homedir(), '.hub');
+const DIR = HUB_DIR;
 export const QR_FILE = path.join(DIR, 'whatsapp-qr.png');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
@@ -22,7 +23,7 @@ let readyWaiters = [];
 let autoReply = null;
 const replied = new Map(); // chatId -> time we last auto-replied
 // Saved to disk so a hub restart doesn't send everyone the same reply again.
-const REPLIED_FILE = path.join(os.homedir(), '.hub', 'autoreply-replied.json');
+const REPLIED_FILE = hubPath('autoreply-replied.json');
 function saveReplied(preset) {
   try { fs.writeFileSync(REPLIED_FILE, JSON.stringify({ preset, chats: Object.fromEntries(replied) })); } catch {}
 }
@@ -33,7 +34,7 @@ function loadReplied(preset) {
   } catch {}
 }
 // The greeting (autoreply.json "greeting") only on a person's first auto-reply of the day (Mac's time zone).
-const GREETED_FILE = path.join(os.homedir(), '.hub', 'autoreply-greeted.json');
+const GREETED_FILE = hubPath('autoreply-greeted.json');
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
 function greetedToday(key) {
   try { return JSON.parse(fs.readFileSync(GREETED_FILE, 'utf8'))[key] === today(); } catch { return false; }
@@ -234,7 +235,7 @@ export async function readAbout() {
 }
 
 // ---- inbox: every message that arrives while you're away, kept on this Mac only ----
-export const INBOX_FILE = path.join(os.homedir(), '.hub', 'inbox.jsonl');
+export const INBOX_FILE = hubPath('inbox.jsonl');
 const MEDIA_LABEL = { image: '📷 Photo', video: '🎥 Video', ptt: '🎤 Voice message', audio: '🎵 Audio', document: '📄 Document',
   sticker: '🌟 Sticker', location: '📍 Location', vcard: '👤 Contact card', multi_vcard: '👥 Contacts', call_log: '📞 Call', poll_creation: '📊 Poll' };
 // Kept in memory (reads are free) and appended to the file; old messages are cleared by
@@ -295,7 +296,7 @@ const seenIds = new Set();
 const lateMs = () => settings.get('lateMinutes') * 60_000;
 
 // Daily cap on auto-replies (Settings tab, default 30): a safety net so it never behaves like a bulk sender.
-const COUNT_FILE = path.join(os.homedir(), '.hub', 'autoreply-count.json');
+const COUNT_FILE = hubPath('autoreply-count.json');
 export function repliesToday() {
   try { const c = JSON.parse(fs.readFileSync(COUNT_FILE, 'utf8')); return c.date === today() ? c.n : 0; } catch { return 0; }
 }

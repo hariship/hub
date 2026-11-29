@@ -7,14 +7,19 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 envval() { grep -E "^$1=" "$REPO/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 LABEL="$(envval HUB_LABEL)"; LABEL="${LABEL:-dev.hub}"
 CAL_LABEL="$LABEL.calendar"
+HUB_DIR="$(envval HUB_DIR)"; HUB_DIR="${HUB_DIR:-$HOME/.hub}"; HUB_DIR="${HUB_DIR/#\~/$HOME}"
+[[ "$HUB_DIR" = /* ]] || HUB_DIR="$REPO/$HUB_DIR"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOGS="$HOME/Library/Logs/hub"
 NODE="$(command -v node)"
 DOMAIN="gui/$(id -u)"
 
-launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+# Stop a running copy and wait until launchd has really let go (bootstrapping too early fails with error 5).
+stop_agent() { launchctl bootout "$DOMAIN/$1" 2>/dev/null || true; for _ in 1 2 3 4 5 6 7 8 9 10; do launchctl print "$DOMAIN/$1" >/dev/null 2>&1 || return 0; sleep 0.5; done; }
+start_agent() { launchctl bootstrap "$DOMAIN" "$1" 2>/dev/null || { sleep 2; launchctl bootstrap "$DOMAIN" "$1"; }; }
+stop_agent "$LABEL"
 if [[ "${1:-}" == "uninstall" ]]; then
-  launchctl bootout "$DOMAIN/$CAL_LABEL" 2>/dev/null || true
+  stop_agent "$CAL_LABEL"
   rm -f "$PLIST" "$HOME/Library/LaunchAgents/$CAL_LABEL.plist"; echo "removed $LABEL (+ calendar helper)"; exit 0
 fi
 
@@ -43,13 +48,13 @@ cat > "$PLIST" <<PL
 </plist>
 PL
 plutil -lint "$PLIST" >/dev/null
-launchctl bootstrap "$DOMAIN" "$PLIST"
+start_agent "$PLIST"
 echo "installed $LABEL (node: $NODE)"
 
-# Calendar helper (macOS Calendar → ~/.hub/calendar-mac.json every minute), if configured.
+# Calendar helper (macOS Calendar → $HUB_DIR/calendar-mac.json every minute), if configured.
 CAL_PLIST="$HOME/Library/LaunchAgents/$CAL_LABEL.plist"
-CAL_APP="$HOME/.hub/HubCalendar.app/Contents/MacOS/hub-calendar"
-launchctl bootout "$DOMAIN/$CAL_LABEL" 2>/dev/null || true
+CAL_APP="$HUB_DIR/HubCalendar.app/Contents/MacOS/hub-calendar"
+stop_agent "$CAL_LABEL"
 CONTAINS="$(envval CAL_MAC_CONTAINS)"
 SOURCE="$(envval CAL_MAC_SOURCE)"
 if [[ -n "$CONTAINS" && -x "$CAL_APP" ]]; then
@@ -64,6 +69,7 @@ if [[ -n "$CONTAINS" && -x "$CAL_APP" ]]; then
     <string>$CAL_APP</string>
     <string>--calendar-contains</string><string>$CONTAINS</string>
     <string>--source</string><string>${SOURCE:-mac}</string>
+    <string>--out</string><string>$HUB_DIR/calendar-mac.json</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>StartInterval</key><integer>60</integer>
@@ -73,7 +79,7 @@ if [[ -n "$CONTAINS" && -x "$CAL_APP" ]]; then
 </plist>
 PL
   plutil -lint "$CAL_PLIST" >/dev/null
-  launchctl bootstrap "$DOMAIN" "$CAL_PLIST"
+  start_agent "$CAL_PLIST"
   echo "installed $CAL_LABEL (every 60 s, calendars containing \"$CONTAINS\")"
 fi
 echo "logs: $LOGS"

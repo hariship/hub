@@ -98,7 +98,8 @@ bin/install-agent           # launchd: starts at login, restarts on crash (unins
 npm test                    # calendar rules
 ```
 
-Logs: `~/Library/Logs/hub/hub.log` and `hub.err.log`. State lives in `~/.hub/`.
+Logs: `~/Library/Logs/hub/hub.log` and `hub.err.log`. Your data (WhatsApp login, inbox, settings, finance)
+lives in `~/.hub/`; set `HUB_DIR` in `.env` to keep it elsewhere, e.g. `./.data` next to the code (gitignored).
 The menu bar shows 💾 when less than 2 GB of disk is free. If WhatsApp's Chrome dies, the hub restarts it;
 a second copy of the hub exits with a clear "port already in use" message.
 
@@ -133,6 +134,41 @@ hub waits for `Retry-After` (~6 s).
   (newest first, 15 at a time); tap one to read it. Stored only in `~/.hub/inbox.jsonl`.
   Messages are kept `INBOX_KEEP_DAYS` (default 30, `0` = forever), at most `INBOX_MAX_MESSAGES`
   (5000, newest kept); the hub clears older ones at start and once a day. Long messages are cut at 4,000 characters.
+
+### Money (bank statements)
+
+The **Money** tab shows how much you spent this month (1st to the end of the month), each day, by
+category and by place, compared with last month, plus income and investments.
+
+- **Add statements:** download your account statement as **.xls / .xlsx / .csv** from net banking and
+  tap **Upload**, or drop it into `~/.hub/finance/statements/` (checked every 5 minutes). Most Indian bank
+  formats work (it finds the Date / Narration / Withdrawal / Deposit columns); overlapping statements
+  are not double-counted.
+- **Not counted as spending:** transfers between your own accounts (set `FINANCE_SELF_NAMES` to your name
+  as banks print it), recurring deposits and SIPs (shown as Invested), refunds (subtracted).
+- **Categories:** built-in rules for common merchants; change any transaction's category in the app and
+  similar payments follow. Your rules are saved in `~/.hub/finance/rules.json`.
+- **Stored only on your Mac** in `~/.hub/finance/finance.db` (SQLite, built into Node). Currency:
+  `FINANCE_CURRENCY` (default `INR`).
+
+#### Live spending from Gmail (bank alert emails)
+
+Banks email an alert for every transaction (including small UPI payments, which often get no SMS).
+Hub reads only those emails, read-only, every 2 minutes.
+
+1. In [Google Cloud Console](https://console.cloud.google.com): create a project, enable the **Gmail API**.
+2. **OAuth consent screen**: External, add your email, then **Publish app** (it stays "unverified", which
+   is fine for personal use; publishing stops Google expiring the sign-in every 7 days).
+3. **Credentials → OAuth client ID → Web application**, redirect URI
+   `http://localhost:7777/finance/google/callback` (and `https://<your-mac>.<tailnet>.ts.net/finance/google/callback`
+   to sign in from the phone).
+4. Download the client JSON and save it as `~/.hub/finance/google-client.json` (or put `GOOGLE_CLIENT_ID`
+   and `GOOGLE_CLIENT_SECRET` in `.env`), restart Hub, then open
+   **Settings → Money · Gmail → Sign in with Google**.
+
+Alert senders for HDFC, Axis, ICICI, Kotak and SBI are built in; set `FINANCE_ALERT_SENDERS` to use
+your own list. **Settings → Money** sets how many months to keep (`financeMonths`, default 1 = this
+month from the 1st) and has **Recalculate** to rebuild from scratch.
 
 ### Calendar
 

@@ -10,6 +10,9 @@ import * as calendar from './calendar.js';
 import * as auth from './auth.js';
 import { computeAutoEnd } from './autoend.js';
 import * as settings from './settings.js';
+import * as finance from './finance/store.js';
+import * as gmail from './finance/gmail.js';
+import { HUB_DIR, hubPath } from './paths.js';
 
 // puppeteer throws from its own timers when WhatsApp tears the page down (e.g. on a
 // phone-side logout): "detached Frame", "Target closed". Log those instead of crashing.
@@ -32,7 +35,7 @@ export function configFile(name) {
 const presets = JSON.parse(fs.readFileSync(configFile('presets'), 'utf8'));
 // Times in messages use the Mac's time zone and LOCALE (e.g. en-GB, en-US) if set.
 const fmtTime = (t) => new Date(t).toLocaleTimeString(process.env.LOCALE || undefined, { hour: 'numeric', minute: '2-digit' });
-const STATE_DIR = path.join(os.homedir(), '.hub');
+const STATE_DIR = HUB_DIR;
 const STATE_FILE = path.join(STATE_DIR, 'state.json');
 
 fs.mkdirSync(STATE_DIR, { recursive: true });
@@ -230,6 +233,7 @@ const STATIC = {
   '/app': ['app.html', 'text/html; charset=utf-8'],
   '/inbox': ['inbox.html', 'text/html; charset=utf-8'],
   '/settings': ['settings.html', 'text/html; charset=utf-8'],
+  '/finance': ['finance.html', 'text/html; charset=utf-8'],
   '/theme.css': ['web/theme.css', 'text/css; charset=utf-8'],
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
   '/icon-180.png': ['web/icon-180.png', 'image/png'],
@@ -295,6 +299,47 @@ tick();setInterval(tick,3000)</script>`);
           colors: Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v.color || null])),
         });
       }
+      if (req.method === 'GET' && url.pathname === '/finance.json') {
+        return send(res, 200, { ...finance.summary(url.searchParams.get('month') || undefined), gmail: gmail.status(), keepFrom: finance.keepFrom() });
+      }
+      // Google sign-in happens on this Mac (Google redirects back to 127.0.0.1).
+      if (req.method === 'GET' && url.pathname === '/finance/google/start') {
+        try { res.writeHead(302, { Location: gmail.authUrl(req.headers['x-forwarded-host'] || req.headers.host) }); return res.end(); }
+        catch (e) { res.writeHead(303, { Location: '/settings?gmail=' + encodeURIComponent(e.message) }); return res.end(); }
+      }
+      if (req.method === 'GET' && url.pathname === '/finance/google/callback') {
+        let msg = 'connected';
+        try {
+          const email = await gmail.handleCallback(url.searchParams);
+          console.log(`[finance] gmail connected (${email})`);
+          finance.syncEmail().catch((e) => console.error('[finance] gmail', e.message));
+        } catch (e) { msg = e.message; console.error('[finance] google sign-in', e.message); }
+        res.writeHead(303, { Location: '/settings?gmail=' + encodeURIComponent(msg) }); return res.end();
+      }
+      if (req.method === 'POST' && url.pathname === '/finance/google/disconnect') { gmail.disconnect(); return send(res, 200, gmail.status()); }
+      if (req.method === 'POST' && url.pathname === '/finance/sync') {
+        try { return send(res, 200, await finance.syncEmail()); } catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (req.method === 'POST' && url.pathname === '/finance/rebuild') {
+        try { const r = await finance.rebuild(); console.log(`[finance] recalculated from ${r.from}: ${r.txns} transactions`); return send(res, 200, r); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      const ft = url.pathname.match(/^\/finance\/txn\/([a-f0-9]{20})$/);
+      if (req.method === 'POST' && ft) {
+        let body; try { body = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: 'send JSON' }); }
+        try { return send(res, 200, finance.setCategory(ft[1], body.category, { learn: body.learn !== false })); }
+        catch (e) { return send(res, 400, { error: e.message }); }
+      }
+      if (req.method === 'POST' && url.pathname === '/finance/upload') {
+        // Raw file body; the name tells us the format. Saved into ~/.hub/finance/statements, then imported.
+        const name = path.basename(url.searchParams.get('name') || '').replace(/[^\w.() -]/g, '_');
+        if (!/\.(xls|xlsx|csv)$/i.test(name)) return send(res, 400, { error: 'upload a .xls, .xlsx or .csv statement' });
+        const buf = await readBuffer(req, 15 * 1024 * 1024);
+        const dest = path.join(finance.STATEMENTS_DIR, name);
+        fs.writeFileSync(dest, buf, { mode: 0o600 });
+        try { const r = finance.importFile(dest); console.log(`[finance] imported ${name}: ${r.added} new of ${r.read}`); return send(res, 200, r); }
+        catch (e) { fs.rmSync(dest, { force: true }); return send(res, 400, { error: e.message }); }
+      }
       if (req.method === 'GET' && url.pathname === '/settings.json') {
         return send(res, 200, { values: settings.all(whatsapp.settingsFallbacks()), repliesToday: whatsapp.repliesToday(), whatsapp: whatsapp.status().state });
       }
@@ -340,12 +385,20 @@ tick();setInterval(tick,3000)</script>`);
 // debug and calendar endpoints are never exposed: a QR scan from a stranger would link
 // your WhatsApp to them.
 const REMOTE_OPEN = new Set(['/theme.css', '/manifest.webmanifest', '/icon-180.png', '/icon-512.png']);
-const REMOTE_PAGES = new Set(['/', '/app', '/inbox', '/settings']);
-const REMOTE_API = new Set(['GET /status', 'GET /presets', 'GET /inbox.json', 'POST /inbox/seen', 'GET /settings.json', 'POST /settings']);
+const REMOTE_PAGES = new Set(['/', '/app', '/inbox', '/settings', '/finance', '/finance/google/start', '/finance/google/callback']);
+const REMOTE_API = new Set(['GET /status', 'GET /presets', 'GET /inbox.json', 'POST /inbox/seen', 'GET /settings.json', 'POST /settings',
+  'GET /finance.json', 'POST /finance/upload', 'POST /finance/sync', 'POST /finance/rebuild', 'POST /finance/google/disconnect']);
 
 function loginPage(res, code = 200, error = '') {
   res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(fs.readFileSync(path.join(ROOT, 'web', 'login.html'), 'utf8').replace('<!--ERROR-->', error));
+}
+function readBuffer(req, limit) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let size = 0;
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('file too large')); req.destroy(); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+  });
 }
 function readBody(req, limit = 4096) {
   return new Promise((resolve, reject) => {
@@ -378,7 +431,7 @@ async function handleRemote(req, res) {
     if (url.pathname === '/logout') { res.writeHead(303, { 'Set-Cookie': auth.logout(req), Location: '/login' }); return res.end(); }
     if (req.method === 'GET' && REMOTE_OPEN.has(url.pathname)) return sendStatic(res, url.pathname);
 
-    const isPreset = req.method === 'POST' && /^\/preset\/[a-z0-9-]+$/.test(url.pathname);
+    const isPreset = req.method === 'POST' && (/^\/preset\/[a-z0-9-]+$/.test(url.pathname) || /^\/finance\/txn\/[a-f0-9]{20}$/.test(url.pathname));
     const isPage = req.method === 'GET' && REMOTE_PAGES.has(url.pathname);
     const isApi = isPreset || REMOTE_API.has(`${req.method} ${url.pathname}`);
     if (!isPage && !isApi) return send(res, 404, { error: 'not found' });
@@ -441,6 +494,19 @@ function housekeeping() {
 }
 housekeeping();
 setInterval(housekeeping, 24 * 3600_000);
+
+// Finance: pick up statements dropped into ~/.hub/finance/statements.
+function financeImport() {
+  try { for (const r of finance.importFolder()) console.log(`[finance] ${r.file}: ${r.error || `${r.added} new of ${r.read}`}`); }
+  catch (e) { console.error('[finance]', e.message); }
+}
+financeImport();
+setInterval(financeImport, 5 * 60_000);
+// Gmail alerts every 2 minutes while connected; drop months outside the window once a day.
+const gmailTick = () => { if (gmail.status().connected) finance.syncEmail().catch((e) => console.error('[finance] gmail', e.message)); };
+setTimeout(gmailTick, 5000);
+setInterval(gmailTick, 2 * 60_000);
+setInterval(() => { const n = finance.prune(); if (n) console.log(`[finance] dropped ${n} transaction(s) older than ${finance.keepFrom()}`); }, 6 * 3600_000);
 
 // Self-ending presets (Sleep until 09:00, Meeting after 60 min…): switch when the time comes,
 // also right after the Mac wakes up late.

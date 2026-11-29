@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hub · Money</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hub">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/theme.css?v=3">
+<style>
+  main { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 16px 0; }
+  .top { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .top h1 { margin: 0; font: 600 28px/1.1 var(--display); letter-spacing: -0.02em; flex: 1; }
+  .iconbtn { height: 36px; min-width: 36px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    border: 1px solid var(--line); background: var(--card); border-radius: var(--lcars); color: var(--ink2); cursor: pointer; font: 500 13px var(--body); }
+  .iconbtn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .monthbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .monthbar b { flex: 1; text-align: center; font: 600 15px var(--body); }
+  .stale { font: 400 13px/1.4 var(--body); color: var(--muted); background: var(--card); border: 1px dashed var(--line);
+    border-radius: var(--lcars); padding: 9px 12px; margin-bottom: 12px; }
+  .hero { position: relative; padding: 18px 18px 16px 22px; margin-bottom: 10px; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--accent); }
+  .hero .big { font: 600 38px/1.05 var(--display); letter-spacing: -0.025em; margin: 6px 0 8px; color: var(--title); }
+  .delta { font: 500 13px var(--body); color: var(--muted); }
+  .delta .up { color: var(--bad); } .delta .down { color: var(--ok); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
+  .stat { padding: 10px 12px; }
+  .stat b { display: block; font: 600 16px/1.2 var(--body); color: var(--title); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  section { margin-bottom: 20px; }
+  section > .label { display: block; margin: 0 2px 8px; }
+  .chart { padding: 12px 12px 6px; }
+  .chart svg { display: block; width: 100%; height: 120px; }
+  .chart .axis { display: flex; justify-content: space-between; font: 400 11px var(--mono); color: var(--muted); margin-top: 4px; }
+  .rows .r { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; }
+  .rows .r:first-child { border-top: 0; }
+  .rows .r .n { flex: 1; min-width: 0; }
+  .rows .r .n b { display: block; font: 600 14.5px/1.3 var(--body); color: var(--title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rows .r .n small { font: 400 12px var(--body); color: var(--muted); }
+  .rows .r .v { font: 600 14.5px var(--body); white-space: nowrap; }
+  .meter { height: 5px; background: var(--bg2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .r.sel { background: var(--accent-soft); }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { border: 1px solid var(--line); background: var(--card); color: var(--ink2); border-radius: 999px; padding: 6px 12px; font: 500 13px/1 var(--body); cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .day { padding: 10px 2px 4px; }
+  .tx { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .tx:first-child { border-top: 0; }
+  .tx .n { flex: 1; min-width: 0; }
+  .tx .n b { display: block; font: 600 14.5px/1.3 var(--body); color: var(--title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tx select { font: 500 12px var(--body); color: var(--ink2); background: var(--bg2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; margin-top: 3px; max-width: 150px; }
+  .tx .acc { font: 400 11.5px var(--body); color: var(--muted); margin-left: 6px; }
+  .tx .amt { font: 600 14.5px var(--body); white-space: nowrap; text-align: right; }
+  .tx .amt.in { color: var(--ok); }
+  .tx .amt small { display: block; font: 400 11px var(--body); color: var(--muted); }
+  .more { display: block; margin: 12px auto 0; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 20px; line-height: 1.5; }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 20;
+    background: var(--ink); color: var(--bg); padding: 9px 14px; border-radius: var(--lcars); font: 500 14px var(--body); opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  .toast.show { opacity: 1; } .toast.err { background: var(--bad); color: #fff; }
+</style>
+</head>
+<body class="has-tabs">
+<main id="main"><div class="empty">Loading…</div></main>
+<div class="toast" id="toast"></div>
+<input type="file" id="file" accept=".xls,.xlsx,.csv" hidden>
+<nav class="tabs" aria-label="Hub">
+  <a href="/app"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Status</a>
+  <a href="/inbox"><svg viewBox="0 0 24 24"><path d="M4 13l2.5-7h11L20 13v5H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></svg>Inbox<span class="badge" id="tab-unseen" hidden></span></a>
+  <a href="/finance" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="2"/><path d="M3.5 10h17M16 14.5h1.5"/></svg>Money</a>
+  <a href="/settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
+</nav>
+<script>
+let CUR = 'INR';
+const money = (v, dp = 0) => new Intl.NumberFormat(undefined, { style: 'currency', currency: CUR, maximumFractionDigits: dp, minimumFractionDigits: 0 }).format(v || 0);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const monthName = (m) => new Date(m + '-15').toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+const dayName = (d) => new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+const $main = document.getElementById('main');
+let S = null, month = null, filter = 'spend', cat = null, day = null, limit = 40;
+
+function toast(msg, err) {
+  const t = document.getElementById('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 2200);
+}
+async function api(path, opts) {
+  const r = await fetch(path, { cache: 'no-store', ...opts });
+  if (r.status === 401) { location.href = '/login'; throw new Error('log in'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+async function load(m) {
+  S = await api('/finance.json' + (m ? `?month=${m}` : '')); month = S.month; CUR = S.currency || CUR; render();
+}
+
+function chart() {
+  const [y, m] = month.split('-').map(Number);
+  const n = new Date(y, m, 0).getDate();
+  const by = Object.fromEntries(S.days.map((d) => [Number(d.date.slice(8)), d.v]));
+  const max = Math.max(1, ...Object.values(by));
+  const w = 100 / n;
+  const bars = Array.from({ length: n }, (_, i) => {
+    const v = Math.max(0, by[i + 1] || 0), h = (v / max) * 100;
+    const dd = `${month}-${String(i + 1).padStart(2, '0')}`;
+    return `<rect data-day="${dd}" x="${i * w + w * 0.15}" y="${100 - h}" width="${w * 0.7}" height="${Math.max(h, v ? 1.5 : 0.6)}" rx="0.6"
+      fill="${day === dd ? 'var(--new)' : v ? 'var(--accent)' : 'var(--line)'}"><title>${dayName(dd)}: ${money(v)}</title></rect>`;
+  }).join('');
+  return `<div class="panel chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" id="bars">${bars}</svg>
+    <div class="axis"><span>1</span><span>${Math.ceil(n / 2)}</span><span>${n}</span></div></div>`;
+}
+
+function txList() {
+  let t = S.txns;
+  if (filter === 'spend') t = t.filter((x) => ['spend', 'fee', 'refund'].includes(x.kind));
+  else if (filter === 'in') t = t.filter((x) => x.kind === 'income');
+  else if (filter === 'other') t = t.filter((x) => ['transfer', 'invest', 'borrow', 'repay', 'pass', 'moneyin'].includes(x.kind));
+  if (cat) t = t.filter((x) => x.category === cat);
+  if (day) t = t.filter((x) => x.date === day);
+  const shown = t.slice(0, limit);
+  let last = '', out = '';
+  const opts = (c) => [...S.categoryList, ...(S.special || ['Transfer', 'Income', 'Investments'])].map((k) => `<option${k === c ? ' selected' : ''}>${k}</option>`).join('');
+  for (const x of shown) {
+    if (x.date !== last) { if (last) out += '</div>'; out += `<div class="day label">${dayName(x.date)}</div><div class="panel">`; last = x.date; }
+    out += `<div class="tx"><span class="n"><b>${esc(x.merchant)}</b>
+      <select data-id="${x.id}" aria-label="Category">${opts(x.category)}</select><span class="acc">${esc(x.account || '')}</span></span>
+      <span class="amt${x.amount > 0 ? ' in' : ''}">${x.amount > 0 ? '+' : ''}${money(Math.abs(x.amount), 2)}${x.manual ? '<small>set by you</small>' : ''}</span></div>`;
+  }
+  if (last) out += '</div>';
+  return (shown.length ? out : '<div class="empty">Nothing here.</div>')
+    + (t.length > limit ? `<button class="chip more" id="more">Show ${Math.min(40, t.length - limit)} more</button>` : '');
+}
+
+function render() {
+  if (!S.months.length) {
+    $main.innerHTML = `<div class="top"><h1>Money</h1></div><div class="empty">No transactions yet.<br>Upload a bank statement (.xls, .xlsx or .csv),
+      or drop it into <code>~/.hub/finance/statements</code>.<br><br><button class="iconbtn" id="up">Upload statement</button></div>`;
+    document.getElementById('up').onclick = () => document.getElementById('file').click();
+    return;
+  }
+  const i = S.months.indexOf(month);
+  const daysInfo = S.latest && S.latest.startsWith(month) ? S.uptoDay : new Date(...month.split('-').map(Number), 0).getDate();
+  const pct = S.prevSame ? Math.round(((S.total - S.prevSame) / S.prevSame) * 100) : null;
+  const gmailNote = S.gmail?.expired ? `<div class="stale">Gmail sign-in expired, so new spending isn't coming in. <a href="/settings">Sign in again</a></div>` : '';
+  const stale = S.latest && S.latest < S.today ? `<div class="stale">Data up to <b>${dayName(S.latest)}</b>. Upload a newer statement to see recent spending.</div>` : '';
+  const catMax = Math.max(1, ...S.categories.map((c) => c.v));
+  const inc = S.other.income?.total || 0, inv = -(S.other.invest?.total || 0);
+  $main.innerHTML = `
+    <div class="top"><h1>Money</h1><button class="iconbtn" id="up" title="Upload a statement"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>Upload</button></div>
+    <div class="monthbar">
+      <button class="iconbtn" id="prev" ${i < S.months.length - 1 ? '' : 'disabled'} aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <b>${monthName(month)}</b>
+      <button class="iconbtn" id="next" ${i > 0 ? '' : 'disabled'} aria-label="Next month"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    ${gmailNote}${stale}
+    <div class="panel hero"><span class="label">Spent in ${monthName(month).split(' ')[0]}</span>
+      <div class="big">${money(S.total)}</div>
+      <div class="delta">${pct == null ? 'No earlier month to compare' : `<span class="${pct > 0 ? 'up' : 'down'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}%</span> vs ${monthName(S.prev).split(' ')[0]} ${S.latest && S.latest.startsWith(month) ? `(first ${S.uptoDay} days: ${money(S.prevSame)})` : `(${money(S.prevSame)})`}`}</div>
+    </div>
+    <div class="stats">
+      <div class="panel stat"><span class="label">${S.latest === S.today ? 'Today' : 'Per day'}</span><b>${money(S.latest === S.today ? S.todaySpend : S.total / Math.max(1, daysInfo))}</b></div>
+      <div class="panel stat"><span class="label">Income</span><b>${money(inc)}</b></div>
+      <div class="panel stat"><span class="label">${S.other.borrow ? 'Borrowed' : 'Invested'}</span><b>${money(S.other.borrow ? S.other.borrow.total : inv)}</b></div>
+    </div>
+    <section><span class="label">Each day ${day ? `· ${dayName(day)} <a href="#" id="clearday">clear</a>` : ''}</span>${chart()}</section>
+    <section><span class="label">By category ${cat ? `· <a href="#" id="clearcat">clear</a>` : ''}</span>
+      <div class="panel rows">${S.categories.map((c) => `<div class="r${cat === c.category ? ' sel' : ''}" data-cat="${esc(c.category)}">
+        <span class="n"><b>${esc(c.category)}</b><small>${c.n} payment${c.n === 1 ? '' : 's'}</small><div class="meter"><i style="width:${(c.v / catMax) * 100}%"></i></div></span>
+        <span class="v">${money(c.v)}</span></div>`).join('')}</div></section>
+    <section><span class="label">Top places</span>
+      <div class="panel rows">${S.merchants.map((m) => `<div class="r" data-cat="${esc(m.category)}"><span class="n"><b>${esc(m.merchant)}</b><small>${esc(m.category)} · ${m.n}×</small></span><span class="v">${money(m.v)}</span></div>`).join('')}</div></section>
+    <section><span class="label">Transactions</span>
+      <div class="filters">${[['spend', 'Spending'], ['in', 'Income'], ['other', 'Transfers, loans & investments'], ['all', 'All']].map(([k, l]) => `<button class="chip" data-f="${k}" aria-pressed="${filter === k}">${l}</button>`).join('')}</div>
+      <div id="txs">${txList()}</div></section>`;
+  wire();
+}
+
+function wire() {
+  const $ = (id) => document.getElementById(id);
+  $('up').onclick = () => $('file').click();
+  $('prev').onclick = () => { day = cat = null; load(S.months[S.months.indexOf(month) + 1]); };
+  $('next').onclick = () => { day = cat = null; load(S.months[S.months.indexOf(month) - 1]); };
+  $main.querySelectorAll('[data-cat]').forEach((r) => r.onclick = () => { cat = cat === r.dataset.cat ? null : r.dataset.cat; filter = 'spend'; limit = 40; render(); document.getElementById('txs').scrollIntoView({ behavior: 'smooth' }); });
+  $main.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { filter = b.dataset.f; cat = null; limit = 40; render(); });
+  $('bars').onclick = (e) => { const d = e.target.dataset?.day; if (d) { day = day === d ? null : d; render(); } };
+  const cd = $('clearday'); if (cd) cd.onclick = (e) => { e.preventDefault(); day = null; render(); };
+  const cc = $('clearcat'); if (cc) cc.onclick = (e) => { e.preventDefault(); cat = null; render(); };
+  const more = $('more'); if (more) more.onclick = () => { limit += 40; render(); };
+  $main.querySelectorAll('select[data-id]').forEach((s) => s.onchange = async () => {
+    const tx = S.txns.find((x) => x.id === s.dataset.id);
+    // OK = remember for every payment with this name (in this direction); Cancel = just this one.
+    const learn = confirm(`Use ${s.value} for every ${tx.amount > 0 ? 'payment from' : 'payment to'} “${tx.merchant}”?\n\nOK = all of them\nCancel = only this one`);
+    try { await api(`/finance/txn/${s.dataset.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ category: s.value, learn }) });
+      toast(learn ? `Saved. Payments ${tx.amount > 0 ? 'from' : 'to'} ${tx.merchant} now go to ${s.value}` : 'Saved for this one'); await load(month); }
+    catch (e) { toast(e.message, true); }
+  });
+}
+
+document.getElementById('file').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  toast(`Importing ${f.name}…`);
+  try { const r = await api(`/finance/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+    toast(`${r.added} new transaction${r.added === 1 ? '' : 's'} (${r.read} in the file)`); await load(); }
+  catch (err) { toast(err.message, true); }
+  e.target.value = '';
+};
+
+load().catch((e) => { $main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+api('/status').then((s) => { const n = s.inboxUnseen || 0, b = document.getElementById('tab-unseen'); b.hidden = !n; b.textContent = n; }).catch(() => {});
+</script>
+</body>
+</html>

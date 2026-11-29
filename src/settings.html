@@ -44,6 +44,10 @@
   .toast.show { opacity: 1; }
   .toast.err { background: var(--bad); color: #fff; }
   .note { font: 400 13px/1.45 var(--body); color: var(--muted); margin: 8px 2px 0; }
+  .btn { flex: none; border: 0; background: var(--accent); color: var(--on-accent); border-radius: var(--lcars); padding: 9px 12px;
+    font: 600 13px/1 var(--body); cursor: pointer; text-decoration: none; white-space: nowrap; }
+  .btn.ghost { background: transparent; color: var(--bad); border: 1px solid var(--line); }
+  .btn[disabled] { opacity: .5; }
 </style>
 </head>
 <body class="has-tabs">
@@ -67,6 +71,17 @@
   </section>
 
   <section class="group">
+    <span class="label">Money · Gmail</span>
+    <div class="card" id="gmail"><div class="row"><span class="txt"><b>Loading…</b></span></div></div>
+    <p class="note">Hub reads only your banks' transaction alert emails, read-only.</p>
+  </section>
+
+  <section class="group">
+    <span class="label">Money</span>
+    <div class="card" id="money"></div>
+  </section>
+
+  <section class="group">
     <span class="label">Inbox</span>
     <div class="card" id="inbox"></div>
   </section>
@@ -75,7 +90,8 @@
 <nav class="tabs" aria-label="Hub">
   <a href="/app"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Status</a>
   <a href="/inbox"><svg viewBox="0 0 24 24"><path d="M4 13l2.5-7h11L20 13v5H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></svg>Inbox<span class="badge" id="tab-unseen" hidden></span></a>
-  <a href="/settings" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
+    <a href="/finance"><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="2"/><path d="M3.5 10h17M16 14.5h1.5"/></svg>Money</a>
+<a href="/settings" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
 </nav>
 <script>
 // [key, title, help, min, max, step]
@@ -85,6 +101,9 @@ const LIMITS = [
   ['replyDelayMin', 'Typing delay from (s)', 'Shows “typing…” for a random time between these two.', 0, 60, 1],
   ['replyDelayMax', 'Typing delay up to (s)', '', 0, 120, 1],
   ['lateMinutes', 'Skip if late by (min)', 'Messages that arrive this late (e.g. Mac was asleep) get no reply.', 1, 1440, 5],
+];
+const MONEY = [
+  ['financeMonths', 'Keep transactions (months)', '1 = this month only, from the 1st; 2 = also last month. Older ones are dropped.', 1, 2, 1],
 ];
 const INBOX = [
   ['inboxKeepDays', 'Keep messages (days)', '0 keeps them forever. Older ones are cleared daily.', 0, 3650, 5],
@@ -126,6 +145,16 @@ function render() {
     <small>Off is safer: WhatsApp hides many saved contacts behind ids, and replying to strangers looks like spam.</small></span>
     <label class="switch"><input type="checkbox" id="unknown" ${values.unknownNumbers ? 'checked' : ''}><span></span></label></div>`;
   $('inbox').innerHTML = INBOX.map(stepper).join('');
+  $('money').innerHTML = MONEY.map(stepper).join('') + `<div class="row"><span class="txt"><b>Recalculate</b>
+    <small>Clear Money and rebuild it from this month's alert emails and statements. Your category choices are kept.</small></span>
+    <button class="btn" id="rebuild">Recalculate</button></div>`;
+  $('rebuild').onclick = async () => {
+    if (!confirm('Clear Money and rebuild it from scratch?')) return;
+    $('rebuild').disabled = true; toast('Recalculating…');
+    try { const r = await api('/finance/rebuild', { method: 'POST' }); toast(`${r.txns} transactions since ${r.from}`); }
+    catch (e) { toast(e.message, true); }
+    $('rebuild').disabled = false;
+  };
   $('unknown').onchange = (e) => save({ unknownNumbers: e.target.checked });
 }
 document.addEventListener('click', (e) => {
@@ -137,7 +166,28 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => { if (e.target.matches('.step input')) save({ [e.target.dataset.k]: Number(e.target.value) }); });
 
+async function gmailCard() {
+  let g; try { g = (await api('/finance.json')).gmail; } catch { return; }
+  const local = true; // works on the Mac (localhost) and on the phone (Tailscale address)
+  const when = g.lastSync ? new Date(g.lastSync).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'never';
+  $('gmail').innerHTML = !g.configured
+    ? `<div class="row"><span class="txt"><b>Not set up</b><small>Save your Google OAuth client JSON as ~/.hub/finance/google-client.json (see README), then restart Hub.</small></span></div>`
+    : g.connected
+      ? `<div class="row"><span class="txt"><b>${esc(g.email)}</b><small>Checked ${when}${g.lastError ? ` · <span style="color:var(--bad)">${esc(g.lastError)}</span>` : ''}</small></span>
+          <button class="btn" id="gsync">Check now</button></div>
+         <div class="row"><span class="txt"><small>Stop reading this Gmail. Transactions already added stay.</small></span><button class="btn ghost" id="gout">Disconnect</button></div>`
+      : `<div class="row"><span class="txt"><b>${g.expired ? 'Sign-in expired' : 'Connect Gmail'}</b><small>${g.expired
+            ? `Google ends sign-ins for apps in Testing mode after 7 days. Sign in again to keep Money live${g.email ? ` (${esc(g.email)})` : ''}.`
+            : 'Sign in once; Hub remembers it.'}</small></span>
+          ${local ? `<a class="btn" href="/finance/google/start">${g.expired ? 'Sign in again' : 'Sign in with Google'}</a>` : ''}</div>`;
+  const gs = $('gsync'); if (gs) gs.onclick = async () => { toast('Checking Gmail…'); try { const r = await api('/finance/sync', { method: 'POST' }); toast(`${r.added} new from ${r.seen} email(s)`); } catch (e) { toast(e.message, true); } gmailCard(); };
+  const go = $('gout'); if (go) go.onclick = async () => { if (confirm('Disconnect Gmail?')) { await api('/finance/google/disconnect', { method: 'POST' }); gmailCard(); } };
+}
+
 (async () => {
+  const q = new URLSearchParams(location.search).get('gmail');
+  if (q) { toast(q === 'connected' ? 'Gmail connected. Reading this month\u2019s alerts…' : q, q !== 'connected'); history.replaceState(null, '', '/settings'); }
+  gmailCard();
   try { const j = await api('/settings.json'); values = j.values; today = j.repliesToday; render(); }
   catch (e) { toast(e.message, true); }
   try { const s = await api('/status'); const n = s.inboxUnseen || 0; $('tab-unseen').hidden = !n; $('tab-unseen').textContent = n; } catch {}

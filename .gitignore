@@ -6,3 +6,7 @@ node_modules/
 # Your own config (copy from *.example.json)
 presets.json
 autoreply.json
+
+# Hub data if you set HUB_DIR inside the repo (it holds secrets)
+.data/
+.hub/

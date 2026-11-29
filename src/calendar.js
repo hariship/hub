@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { hubPath } from './paths.js';
 
 const require = createRequire(import.meta.url);
 const IcalExpander = require('ical-expander');
 
-export const MAC_FILE = path.join(os.homedir(), '.hub', 'calendar-mac.json');
+export const MAC_FILE = hubPath('calendar-mac.json');
 const WINDOW_BEFORE_MS = 12 * 3600_000;
 const WINDOW_AFTER_MS = 24 * 3600_000;
 const ICS_REFRESH_MS = 2 * 60_000;

@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { hubPath } from './paths.js';
 
-const SESSIONS_FILE = path.join(os.homedir(), '.hub', 'sessions.json');
+const SESSIONS_FILE = hubPath('sessions.json');
 const SESSION_DAYS = 180;
 const COOKIE = 'hub_session';
 const MAX_FAILS = 5;            // wrong passwords allowed…
