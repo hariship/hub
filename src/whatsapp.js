@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import QRCode from 'qrcode';
 import wweb from 'whatsapp-web.js';
+import * as settings from './settings.js';
 
 const { Client, LocalAuth } = wweb;
 const DIR = path.join(os.homedir(), '.status-hub');
@@ -46,8 +47,8 @@ function markGreeted(key) {
 // Texts we just sent, so our own reply landing in the self chat isn't treated as a new message.
 const recentlySent = new Set();
 // Someone who writes again this long after our last reply gets another one.
-const repeatAfterMs = () => Number(rules().repeatAfterMinutes ?? 120) * 60_000;
-export const autoReplyMode = () => process.env.WHATSAPP_AUTOREPLY || 'off'; // off | dryrun | on
+const repeatAfterMs = () => settings.get('repeatAfterMinutes', rules().repeatAfterMinutes) * 60_000;
+export const autoReplyMode = () => settings.get('autoReply'); // off | dryrun | on (Settings tab, or WHATSAPP_AUTOREPLY)
 export const autoReplyLog = [];
 
 // Audience rules from autoreply.json (names as saved on your phone, case-insensitive):
@@ -63,7 +64,7 @@ function rulesFile() {
 function rules() { return JSON.parse(fs.readFileSync(rulesFile(), 'utf8')); }
 const norm = (x) => String(x || '').trim().toLowerCase();
 export function audienceMatch(contact, r = rules()) {
-  if (!contact.isMyContact) return r.unknownNumbers ? 'unknown number' : null;
+  if (!contact.isMyContact) return settings.get('unknownNumbers', r.unknownNumbers) ? 'unknown number' : null;
   const saved = norm(contact.name);
   if (!saved) return null;
   if ((r.nameEquals || []).some((n) => norm(n) === saved)) return `contact "${contact.name}"`;
@@ -240,8 +241,8 @@ const MEDIA_LABEL = { image: '📷 Photo', video: '🎥 Video', ptt: '🎤 Voice
 // cleanupInbox(), which the hub runs at start and once a day.
 //   INBOX_KEEP_DAYS      default 30, 0 = keep forever
 //   INBOX_MAX_MESSAGES   default 5000, newest kept (protects against a flooding group)
-const keepDays = () => Number(process.env.INBOX_KEEP_DAYS ?? 30);
-const maxMessages = () => Number(process.env.INBOX_MAX_MESSAGES ?? 5000);
+const keepDays = () => settings.get('inboxKeepDays');
+const maxMessages = () => settings.get('inboxMaxMessages');
 const MAX_TEXT = 4000;
 let inbox = null; // loaded lazily
 function loadInbox() {
@@ -291,7 +292,17 @@ function note(entry) {
 const seenIds = new Set();
 // Messages that reach us this late (laptop was asleep/offline) are logged but not auto-replied:
 // "in a meeting until 4 PM" sent at 7 PM would be wrong.
-const lateMs = () => Number(process.env.AUTOREPLY_MAX_DELAY_MINUTES ?? 15) * 60_000;
+const lateMs = () => settings.get('lateMinutes') * 60_000;
+
+// Daily cap on auto-replies (Settings tab, default 30): a safety net so it never behaves like a bulk sender.
+const COUNT_FILE = path.join(os.homedir(), '.status-hub', 'autoreply-count.json');
+export function repliesToday() {
+  try { const c = JSON.parse(fs.readFileSync(COUNT_FILE, 'utf8')); return c.date === today() ? c.n : 0; } catch { return 0; }
+}
+function countReply() {
+  try { fs.writeFileSync(COUNT_FILE, JSON.stringify({ date: today(), n: repliesToday() + 1 })); } catch {}
+}
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
 
 async function onIncoming(msg, { selfTest = false } = {}) {
   if (!autoReply || autoReplyMode() === 'off') return;
@@ -356,6 +367,9 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   if (!selfTest && lateBy > lateMs()) {
     return record({ action: 'logged', chat: name, reason: `arrived ${Math.round(lateBy / 60_000)} min late, no auto-reply` });
   }
+  if (!selfTest && repliesToday() >= settings.get('dailyLimit')) {
+    return record({ action: 'logged', chat: name, reason: `daily limit reached (${settings.get('dailyLimit')} replies)` });
+  }
   // First reply in this status stretch → the full message; later ones (after the repeat window) → short follow-up.
   let text = last && autoReply.followUp ? autoReply.followUp : autoReply.text;
   const greet = rules().greeting;
@@ -365,14 +379,34 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   // While self-testing, real contacts are never messaged: they're treated as dry-run.
   const mode = process.env.WHATSAPP_AUTOREPLY_SELFTEST === '1' && !selfTest ? 'dryrun' : autoReplyMode();
   if (mode === 'dryrun') return record({ action: 'would-reply', chat: name, reason: why, text });
-  recentlySent.add(text); setTimeout(() => recentlySent.delete(text), 60_000);
+  recentlySent.add(text); setTimeout(() => recentlySent.delete(text), 120_000);
+  // Behave like a person: show "typing…" for a random few seconds before replying.
+  const lo = settings.get('replyDelayMin'), hi = Math.max(lo, settings.get('replyDelayMax'));
+  const wait = (lo + Math.random() * (hi - lo)) * 1000;
+  let chat = null;
+  try { chat = await msg.getChat(); await chat.sendStateTyping(); } catch {}
+  await sleep(wait);
   await client.sendMessage(chatId, text);
+  try { await chat?.clearState(); } catch {}
+  if (!selfTest) countReply();
   if (greet) markGreeted(key);
   record({ action: last ? 'replied (follow-up)' : 'replied', chat: name, reason: why, text });
 }
 
 // Called on every preset change. cfg = { text, preset } to enable, null to disable.
 // resume: true after a hub restart — keep who we already replied to for this preset.
+// After the auto-reply switch changes: start Chrome if replies are now needed, or let it idle.
+// Values from autoreply.json that the Settings tab can override.
+export function settingsFallbacks() {
+  const r = rules();
+  return { repeatAfterMinutes: r.repeatAfterMinutes, unknownNumbers: r.unknownNumbers };
+}
+
+export async function autoReplySwitched() {
+  if (autoReply && autoReplyMode() !== 'off') { clearTimeout(idleTimer); await ensureReady(); }
+  else scheduleIdleStop();
+}
+
 export async function setAutoReply(cfg, { resume = false } = {}) {
   replied.clear();
   if (resume && cfg) loadReplied(cfg.preset); else saveReplied(cfg?.preset ?? null);

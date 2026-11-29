@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hub · Settings</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hub">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/theme.css?v=3">
+<style>
+  main { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 16px 0; }
+  h1 { margin: 0 0 16px; font: 600 28px/1.1 var(--display); letter-spacing: -0.02em; }
+  .group { margin: 0 0 22px; }
+  .group > .label { display: block; margin: 0 2px 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--lcars); }
+  .row { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .row .txt { flex: 1; min-width: 0; }
+  .row b { display: block; font: 600 15px/1.3 var(--body); color: var(--title); }
+  .row small { display: block; font: 400 13px/1.35 var(--body); color: var(--muted); margin-top: 2px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: var(--lcars); overflow: hidden; margin: 12px 14px 14px; }
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--ink2); padding: 11px 4px; font: 600 14px/1 var(--body); cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .meter { margin: 0 14px 14px; }
+  .bar { height: 6px; background: var(--bg2); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .step { display: flex; align-items: center; border: 1px solid var(--line); border-radius: var(--lcars); overflow: hidden; flex: none; }
+  .step button { width: 36px; height: 36px; border: 0; background: var(--bg2); color: var(--ink); font: 600 18px/1 var(--body); cursor: pointer; }
+  .step input { width: 58px; height: 36px; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line);
+    background: var(--card); color: var(--ink); text-align: center; font: 600 15px var(--body); -moz-appearance: textfield; }
+  .step input::-webkit-outer-spin-button, .step input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .switch { position: relative; width: 50px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: var(--bg2); border: 1px solid var(--line); border-radius: 15px; transition: .2s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: .2s; }
+  .switch input:checked + span { background: var(--accent); border-color: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(20px); background: var(--on-accent); }
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 84px); z-index: 20;
+    background: var(--ink); color: var(--bg); padding: 9px 14px; border-radius: var(--lcars); font: 500 14px var(--body); opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .toast.err { background: var(--bad); color: #fff; }
+  .note { font: 400 13px/1.45 var(--body); color: var(--muted); margin: 8px 2px 0; }
+</style>
+</head>
+<body class="has-tabs">
+<main>
+  <h1>Settings</h1>
+
+  <section class="group">
+    <span class="label">WhatsApp auto-reply</span>
+    <div class="card">
+      <div class="seg" role="group" aria-label="Auto-reply">
+        <button data-mode="on">On</button><button data-mode="dryrun">Log only</button><button data-mode="off">Off</button>
+      </div>
+      <div class="meter"><small class="label" id="today">Today: … replies</small><div class="bar"><i id="bar" style="width:0"></i></div></div>
+    </div>
+    <p class="note"><b>Log only</b> writes who would get a reply to the log and inbox, without sending anything.</p>
+  </section>
+
+  <section class="group">
+    <span class="label">Limits</span>
+    <div class="card" id="limits"></div>
+  </section>
+
+  <section class="group">
+    <span class="label">Inbox</span>
+    <div class="card" id="inbox"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<nav class="tabs" aria-label="Hub">
+  <a href="/app"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Status</a>
+  <a href="/inbox"><svg viewBox="0 0 24 24"><path d="M4 13l2.5-7h11L20 13v5H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></svg>Inbox<span class="badge" id="tab-unseen" hidden></span></a>
+  <a href="/settings" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Settings</a>
+</nav>
+<script>
+// [key, title, help, min, max, step]
+const LIMITS = [
+  ['dailyLimit', 'Replies per day', 'At most this many auto-replies a day, then messages are only logged.', 0, 1000, 5],
+  ['repeatAfterMinutes', 'Reply again after (min)', 'Someone who keeps writing gets another reply after this long.', 5, 1440, 15],
+  ['replyDelayMin', 'Typing delay from (s)', 'Shows “typing…” for a random time between these two.', 0, 60, 1],
+  ['replyDelayMax', 'Typing delay up to (s)', '', 0, 120, 1],
+  ['lateMinutes', 'Skip if late by (min)', 'Messages that arrive this late (e.g. Mac was asleep) get no reply.', 1, 1440, 5],
+];
+const INBOX = [
+  ['inboxKeepDays', 'Keep messages (days)', '0 keeps them forever. Older ones are cleared daily.', 0, 3650, 5],
+  ['inboxMaxMessages', 'Keep at most', 'Newest messages are kept.', 100, 100000, 500],
+];
+let values = {}, today = 0;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function toast(msg, err) {
+  const t = $('toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 1800);
+}
+async function api(path, opts) {
+  const r = await fetch(path, { cache: 'no-store', ...opts });
+  if (r.status === 401) { location.href = '/login'; throw new Error('log in'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+async function save(patch) {
+  try { const j = await api('/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    values = j.values; today = j.repliesToday; render(); toast('Saved'); }
+  catch (e) { toast(e.message, true); render(); }
+}
+
+function stepper([key, title, help, min, max, step]) {
+  return `<div class="row"><span class="txt"><b>${title}</b>${help ? `<small>${help}</small>` : ''}</span>
+    <span class="step"><button data-k="${key}" data-d="-${step}" aria-label="less">−</button>
+    <input inputmode="numeric" data-k="${key}" data-min="${min}" data-max="${max}" value="${esc(values[key])}">
+    <button data-k="${key}" data-d="${step}" aria-label="more">+</button></span></div>`;
+}
+function render() {
+  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === values.autoReply)));
+  const lim = values.dailyLimit || 0;
+  $('today').textContent = `Today: ${today} of ${lim} replies`;
+  $('bar').style.width = lim ? Math.min(100, (today / lim) * 100) + '%' : '0';
+  $('limits').innerHTML = LIMITS.map(stepper).join('') + `<div class="row"><span class="txt"><b>Reply to unknown numbers</b>
+    <small>Off is safer: WhatsApp hides many saved contacts behind ids, and replying to strangers looks like spam.</small></span>
+    <label class="switch"><input type="checkbox" id="unknown" ${values.unknownNumbers ? 'checked' : ''}><span></span></label></div>`;
+  $('inbox').innerHTML = INBOX.map(stepper).join('');
+  $('unknown').onchange = (e) => save({ unknownNumbers: e.target.checked });
+}
+document.addEventListener('click', (e) => {
+  const seg = e.target.closest('.seg button'); if (seg) return save({ autoReply: seg.dataset.mode });
+  const b = e.target.closest('.step button'); if (!b) return;
+  const k = b.dataset.k, inp = document.querySelector(`input[data-k="${k}"]`);
+  const v = Math.min(+inp.dataset.max, Math.max(+inp.dataset.min, (+inp.value || 0) + Number(b.dataset.d)));
+  save({ [k]: v });
+});
+document.addEventListener('change', (e) => { if (e.target.matches('.step input')) save({ [e.target.dataset.k]: Number(e.target.value) }); });
+
+(async () => {
+  try { const j = await api('/settings.json'); values = j.values; today = j.repliesToday; render(); }
+  catch (e) { toast(e.message, true); }
+  try { const s = await api('/status'); const n = s.inboxUnseen || 0; $('tab-unseen').hidden = !n; $('tab-unseen').textContent = n; } catch {}
+})();
+</script>
+</body>
+</html>

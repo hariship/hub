@@ -9,6 +9,7 @@ import * as whatsapp from './whatsapp.js';
 import * as calendar from './calendar.js';
 import * as auth from './auth.js';
 import { computeAutoEnd } from './autoend.js';
+import * as settings from './settings.js';
 
 // puppeteer throws from its own timers when WhatsApp tears the page down (e.g. on a
 // phone-side logout): "detached Frame", "Target closed". Log those instead of crashing.
@@ -228,6 +229,7 @@ function send(res, code, body) {
 const STATIC = {
   '/app': ['app.html', 'text/html; charset=utf-8'],
   '/inbox': ['inbox.html', 'text/html; charset=utf-8'],
+  '/settings': ['settings.html', 'text/html; charset=utf-8'],
   '/theme.css': ['web/theme.css', 'text/css; charset=utf-8'],
   '/manifest.webmanifest': ['web/manifest.webmanifest', 'application/manifest+json'],
   '/icon-180.png': ['web/icon-180.png', 'image/png'],
@@ -293,6 +295,18 @@ tick();setInterval(tick,3000)</script>`);
           colors: Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v.color || null])),
         });
       }
+      if (req.method === 'GET' && url.pathname === '/settings.json') {
+        return send(res, 200, { values: settings.all(whatsapp.settingsFallbacks()), repliesToday: whatsapp.repliesToday(), whatsapp: whatsapp.status().state });
+      }
+      if (req.method === 'POST' && url.pathname === '/settings') {
+        let patch;
+        try { patch = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: 'send JSON' }); }
+        try { settings.update(patch); } catch (e) { return send(res, 400, { error: e.message }); }
+        console.log(`[hub] settings changed: ${Object.keys(patch).join(', ')}`);
+        if ('autoReply' in patch) whatsapp.autoReplySwitched().catch((e) => console.error('[whatsapp]', e.message));
+        if ('inboxKeepDays' in patch || 'inboxMaxMessages' in patch) whatsapp.cleanupInbox();
+        return send(res, 200, { values: settings.all(whatsapp.settingsFallbacks()), repliesToday: whatsapp.repliesToday(), whatsapp: whatsapp.status().state });
+      }
       if (req.method === 'POST' && url.pathname === '/inbox/seen') {
         fs.writeFileSync(INBOX_SEEN_FILE, JSON.stringify({ at: new Date().toISOString() }));
         return send(res, 200, { ok: true });
@@ -326,8 +340,8 @@ tick();setInterval(tick,3000)</script>`);
 // debug and calendar endpoints are never exposed: a QR scan from a stranger would link
 // your WhatsApp to them.
 const REMOTE_OPEN = new Set(['/theme.css', '/manifest.webmanifest', '/icon-180.png', '/icon-512.png']);
-const REMOTE_PAGES = new Set(['/', '/app', '/inbox']);
-const REMOTE_API = new Set(['GET /status', 'GET /presets', 'GET /inbox.json', 'POST /inbox/seen']);
+const REMOTE_PAGES = new Set(['/', '/app', '/inbox', '/settings']);
+const REMOTE_API = new Set(['GET /status', 'GET /presets', 'GET /inbox.json', 'POST /inbox/seen', 'GET /settings.json', 'POST /settings']);
 
 function loginPage(res, code = 200, error = '') {
   res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -421,7 +435,7 @@ function housekeeping() {
     const removed = whatsapp.cleanupInbox();
     whatsapp.cleanupGreeted();
     auth.cleanupSessions();
-    const { keepDays } = whatsapp.inboxSettings();
+    const keepDays = settings.get('inboxKeepDays');
     if (removed) console.log(`[hub] inbox: cleared ${removed} message(s) older than ${keepDays} days`);
   } catch (e) { console.error('[hub] housekeeping', e.message); }
 }

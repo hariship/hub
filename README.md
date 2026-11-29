@@ -4,6 +4,11 @@ One key press → your availability is updated on **your Slack workspaces and Wh
 with WhatsApp auto-replies while you're away, an inbox of what came in, automatic
 **Meeting** from your calendars, and a phone app. Everything runs on your Mac.
 
+> **Unofficial.** Hub is a personal project, not affiliated with or endorsed by Slack, WhatsApp or Meta.
+> It drives WhatsApp Web through [whatsapp-web.js](https://github.com/pedroslopez/whatsapp-web.js), which
+> WhatsApp's terms don't allow; your account could be restricted. Keep auto-replies to people you know,
+> keep the daily limit low, and use it at your own risk.
+
 ![architecture](docs/architecture.png)
 
 The diagram shows the components: the processes and modules running on the MacBook, the phone, and
@@ -113,7 +118,11 @@ hub waits for `Retry-After` (~6 s).
   (`whatsapp-web.js`' own `setStatus` no longer works). Internal API: may break when WhatsApp
   ships changes; the menu bar shows ❌ WhatsApp if it does.
 - **On demand:** Chrome (~1.4 GB) runs only while auto-reply is active and closes 2 min after **In**.
-- **Auto-reply** (`WHATSAPP_AUTOREPLY=off|dryrun|on`) only answers incoming messages from
+- **Settings tab** (Hub app, `/settings`): switch auto-reply On / Log only / Off and change the limits
+  below with a tap; saved in `~/.status-hub/settings.json`, which overrides `.env`.
+- **Behaves like a person:** "typing…" for a random 3–8 s before each reply, and at most **30 auto-replies
+  a day** (`dailyLimit`), then messages are only logged.
+- **Auto-reply** (`WHATSAPP_AUTOREPLY=off|dryrun|on`, or the Settings tab) only answers incoming messages from
   `autoreply.json`: exact names, name prefixes (spaces ignored, so `Team|` matches `Team | Alex`),
   groups, and your self chat. The `greeting` is added to a person's first reply of the day. Unknown numbers are off by default (WhatsApp hides many senders behind
   privacy ids, so saved contacts can look unknown). One reply per chat per 2 hours
@@ -183,3 +192,7 @@ menubar/             SwiftBar plugin
 bin/                 preset, st, gen-hotkeys, install-agent, build-calendar-helper
 docs/architecture.excalidraw   diagram source (open at excalidraw.com)
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
