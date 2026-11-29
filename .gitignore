@@ -1,0 +1,8 @@
+.env
+node_modules/
+.wa-profile/
+.wwebjs_cache/
+
+# Your own config (copy from *.example.json)
+presets.json
+autoreply.json

@@ -1,0 +1,185 @@
+# status-hub
+
+One key press → your availability is updated on **your Slack workspaces and WhatsApp**,
+with WhatsApp auto-replies while you're away, an inbox of what came in, automatic
+**Meeting** from your calendars, and a phone app. Everything runs on your Mac.
+
+![architecture](docs/architecture.png)
+
+The diagram shows the components: the processes and modules running on the MacBook, the phone, and
+the services they talk to. It reads from the inputs at the top and left to the services on the right.
+
+**Inputs.** Three local clients call `server.js` over plain HTTP on port 7777, with no password
+because it only listens on the Mac itself:
+- **skhd**, for the hotkeys (Control Option 1 to 8, or F13 to F20)
+- the **SwiftBar** menu-bar plugin
+- the **`st`** command, through `bin/preset`
+
+The **iPhone Hub app** (a PWA) reaches the Mac over your Tailscale tailnet, which is encrypted
+with WireGuard. **tailscaled** terminates HTTPS with `tailscale serve` and forwards to a second
+listener on port 7778, where **`auth.js`** checks the login cookie and only allows the app,
+status, preset buttons and inbox.
+
+**The queue.** Both listeners feed one **preset queue** inside the single Node process. It isn't
+an external queue: it's a promise chain that applies one press at a time, plus a single
+"latest press wins" slot for WhatsApp.
+
+**Calendar.** **`calendar.js`** also feeds the queue. Every 30 seconds it checks two sources and
+switches you to Meeting during real meetings:
+- **Google Calendar** secret iCal feeds, fetched every 2 minutes
+- **StatusHubCalendar.app**, a separate EventKit helper started by launchd every 60 seconds, which
+  writes macOS Calendar events to a JSON file
+
+**Outputs.**
+- **Slack (first):** the queue calls **`slack.js`**, which reaches the Slack Web API for
+  each workspace in `SLACK_WORKSPACES` over HTTPS, using your browser's login cookie.
+- **WhatsApp (second):** the queue calls **`whatsapp.js`**, which drives a **headless Chrome**
+  running WhatsApp Web through whatsapp-web.js and the Chrome DevTools Protocol. That Chrome keeps
+  a WebSocket open to WhatsApp's servers as a linked device. It sets your About, sends
+  auto-replies, and passes incoming messages back to the hub.
+
+**Storage.** Everything the hub writes lives in **`~/.status-hub/`**:
+- the current state
+- the inbox log
+- who has had a reply or a greeting today
+- phone login sessions
+- the calendar file
+- WhatsApp's Chrome profile
+
+Settings that you edit yourself (`presets.json` and `autoreply.json`) stay in the repo.
+**caffeinate** is started only during Sleep, to keep the Mac awake.
+
+The editable source is `docs/architecture.excalidraw` (open it at excalidraw.com).
+
+## Presets
+
+Presets live in **`presets.json`** (copy it from `presets.example.json`; it isn't committed, so your
+wording and workspace names stay private). Each preset sets:
+
+| Field | What it does |
+|---|---|
+| `label`, `icon`, `color` | name, emoji and colour in the menu bar and the Hub app |
+| `key` | hotkey number: Control Option *key* and F(12+*key*); also the order of buttons |
+| `aliases` | extra names for `st`, e.g. `["meet"]` |
+| `calendarOverridable` | `true` → switched to Meeting during meetings and restored after |
+| `keepAwake` | `true` → `caffeinate` keeps the Mac awake (e.g. a Sleep preset, so auto-replies keep working) |
+| `endsAfterMinutes` / `endsAt` | the preset ends on its own after N minutes, or at the next `"HH:MM"`; Slack/WhatsApp expiry follow it |
+| `then` | what to switch to when it ends: a preset name, or `"previous"` (default) |
+| `slack` | Slack status text, emoji, presence, Do Not Disturb minutes, expiry, the same for every workspace |
+| `slackByWorkspace` | per-workspace Slack settings instead, e.g. "working" in one, "away" in the other |
+| `whatsapp` | About text and emoji, `autoReply` (first reply) and `followUp` (later replies); `{until}` = end time |
+
+The example ships with **In, Away, Meeting** (ends after 60 min), **Out, Work A** (working in one
+workspace, away in the other), **Sleep** (until 09:00, then In) and **Personal work**. Restart the hub after editing.
+
+## Ways to change status
+
+| Where | How |
+|---|---|
+| Keyboard | Control Option + each preset's `key` (skhd): `bin/gen-hotkeys >> ~/.config/skhd/skhdrc && skhd -r` |
+| Menu bar | SwiftBar plugin `menubar/status-hub.10s.sh`: status, per-target results, calendar, 📥 Inbox |
+| Terminal | `st` (show) · `st <preset or alias>`, e.g. `st away`, `st meet` (link `bin/st` into your `PATH`) |
+| Phone | the **Hub** app (PWA) at your Tailscale address, with Status and Inbox tabs (see below) |
+| Calendar | automatic Meeting for real meetings (2+ people, accepted, not all-day/free/declined) |
+
+## Run
+
+```sh
+cp .env.example .env                       # Slack workspaces + d cookies, WhatsApp, calendars, HUB_PASSWORD
+cp presets.example.json presets.json       # your statuses and wording
+cp autoreply.example.json autoreply.json   # who gets WhatsApp auto-replies
+npm install
+bin/install-agent           # launchd: starts at login, restarts on crash (uninstall: bin/install-agent uninstall)
+npm test                    # calendar rules
+```
+
+Logs: `~/Library/Logs/status-hub/hub.log` and `hub.err.log`. State lives in `~/.status-hub/`.
+The menu bar shows 💾 when less than 2 GB of disk is free. If WhatsApp's Chrome dies, the hub restarts it;
+a second copy of the hub exits with a clear "port already in use" message.
+
+### Slack
+
+Uses your browser session: the `d` cookie (`xoxd-…`) from `https://<workspace>.slack.com`
+(DevTools → Application → Cookies) is exchanged for the web client token. Keep it only in `.env`;
+signing out of Slack in the browser invalidates it. Slack allows ~2 quick status changes, then the
+hub waits for `Retry-After` (~6 s).
+
+### WhatsApp
+
+`WHATSAPP_ENABLED=1`, then open `http://localhost:7777/whatsapp` and scan the QR
+(WhatsApp → Settings → Linked devices). Its own Chrome profile lives in `~/.status-hub/whatsapp/`.
+
+- **About** is set with WhatsApp Web's internal `WAWebTextStatusAction.setMyTextStatus`
+  (`whatsapp-web.js`' own `setStatus` no longer works). Internal API: may break when WhatsApp
+  ships changes; the menu bar shows ❌ WhatsApp if it does.
+- **On demand:** Chrome (~1.4 GB) runs only while auto-reply is active and closes 2 min after **In**.
+- **Auto-reply** (`WHATSAPP_AUTOREPLY=off|dryrun|on`) only answers incoming messages from
+  `autoreply.json`: exact names, name prefixes (spaces ignored, so `Team|` matches `Team | Alex`),
+  groups, and your self chat. The `greeting` is added to a person's first reply of the day. Unknown numbers are off by default (WhatsApp hides many senders behind
+  privacy ids, so saved contacts can look unknown). One reply per chat per 2 hours
+  (`repeatAfterMinutes`); after a fresh QR link there's a 30-minute grace period while contacts sync.
+  Messages that arrive more than `AUTOREPLY_MAX_DELAY_MINUTES` (15) late, e.g. after the Mac slept,
+  are logged but not answered, and duplicates are ignored.
+- **Inbox:** `http://localhost:7777/inbox`, every message received while you're not In: a chat list
+  (newest first, 15 at a time); tap one to read it. Stored only in `~/.status-hub/inbox.jsonl`.
+  Messages are kept `INBOX_KEEP_DAYS` (default 30, `0` = forever), at most `INBOX_MAX_MESSAGES`
+  (5000, newest kept); the hub clears older ones at start and once a day. Long messages are cut at 4,000 characters.
+
+### Calendar
+
+- Google: put each calendar's **secret** iCal address in `.env` as `CAL_<NAME>=…/private-…/basic.ics`.
+- macOS Calendar (for accounts without iCal links): `bin/build-calendar-helper`, set
+  `CAL_MAC_CONTAINS` and re-run `bin/install-agent`; grant Calendar access once.
+- The calendar only overrides presets with `"calendarOverridable": true`. A manual press during a meeting wins until
+  the meeting ends.
+
+### Phone app (PWA over Tailscale)
+
+```sh
+# .env: HUB_PASSWORD=<8+ chars>
+tailscale serve --bg 7778        # https://<mac>.<tailnet>.ts.net, tailnet only
+tailscale serve --https=443 off  # to stop
+```
+
+Open the address in Safari or Chrome on the phone (Tailscale on, same tailnet), log in once
+(cookie lasts 180 days), then **Share → Add to Home Screen**.
+Port 7778 always requires the password and only serves the app, status, preset buttons and inbox.
+The WhatsApp QR, debug and calendar endpoints are never exposed (a QR scan from someone else would
+link your WhatsApp to them). Five wrong passwords lock logins for 15 minutes; changing `HUB_PASSWORD`
+logs out every phone.
+
+## API (localhost:7777)
+
+| | |
+|---|---|
+| `POST /preset/:name` | apply a preset |
+| `GET /status` | current preset, per-target results, WhatsApp + calendar state, unseen inbox count |
+| `GET /verify` | read the live status back from Slack and WhatsApp |
+| `GET /presets` · `GET /calendar` | config / calendar snapshot |
+| `GET /app` · `GET /inbox` · `GET /inbox.json` | phone app, inbox page and data |
+| `GET /whatsapp` | link WhatsApp (QR), local only |
+
+## Resource use (measured)
+
+| | RAM | CPU |
+|---|---|---|
+| Hub (node) | ~145 MB | ~0% |
+| WhatsApp Chrome (only while not In) | ~1.4 GB | 0.5–3% |
+| skhd + SwiftBar + calendar helper | ~50 MB | ~0% |
+
+## Files
+
+```
+src/server.js        HTTP hub, queue, calendar tick, phone port
+src/slack.js         Slack web API (token from d cookie, rate-limit retries)
+src/whatsapp.js      WhatsApp Web: About, auto-reply, inbox log
+src/calendar.js      iCal + macOS Calendar → "in a meeting now?"
+src/auth.js          phone-port password + sessions
+src/app.html         phone app · src/inbox.html inbox · src/web/ theme, login, icons, manifest
+presets.example.json    statuses template → presets.json (yours, not committed)
+autoreply.example.json  auto-reply list template → autoreply.json (yours, not committed)
+calendar-helper/     EventKit helper app (Swift)
+menubar/             SwiftBar plugin
+bin/                 preset, st, gen-hotkeys, install-agent, build-calendar-helper
+docs/architecture.excalidraw   diagram source (open at excalidraw.com)
+```

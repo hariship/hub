@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hub</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Hub">
+<meta name="theme-color" content="#f7f6f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111316" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/theme.css?v=3">
+<style>
+  main { max-width: 520px; margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 22px) 16px calc(env(safe-area-inset-bottom) + 28px); }
+  .brand { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 14px; }
+  .brand b { font: 700 17px/1 var(--display); color: var(--title); letter-spacing: -0.01em; }
+  .now { --c: var(--muted); position: relative; padding: 18px 18px 16px 22px; margin-bottom: 12px; overflow: hidden; }
+  .now::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--c); box-shadow: var(--glow); transition: background .3s ease; }
+  .now .row { display: flex; align-items: center; gap: 12px; }
+  .now h1 { margin: 6px 0 0; font: 600 36px/1.05 var(--display); letter-spacing: -0.025em; }
+  .now .lamp { width: 12px; height: 12px; }
+  .now .lamp.pending { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .now .sub { margin-top: 8px; }
+  .label { font-size: 10.5px; font-weight: 500; letter-spacing: .16em; }
+  .targets { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+  .targets span { font: 500 12.5px/1.3 var(--body); color: var(--ink2); }
+  .targets .ok::first-letter { color: var(--ok); } .targets .bad { color: var(--bad); }
+  .inbox { display: flex; align-items: center; gap: 10px; padding: 13px 16px; margin-bottom: 18px; color: inherit; text-decoration: none; }
+  .inbox .t { font: 600 15px/1.2 var(--body); }
+  .inbox .n { margin-left: auto; background: var(--new); color: #fff; border-radius: 3px 1px 1px 1px; padding: 1px 8px;
+    font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .inbox .chev { color: var(--muted); }
+  .inbox .n[hidden] + .chev { margin-left: auto; }
+  .section { margin: 0 2px 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid button { --c: var(--muted); position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between;
+    gap: 14px; background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--lcars);
+    padding: 14px 14px 12px; font: 600 15.5px/1.2 var(--body); letter-spacing: -0.01em; min-height: 86px; cursor: pointer; text-align: left;
+    transition: transform .08s ease, border-color .2s ease, background .2s ease; }
+  .grid button .k { font: 400 10px/1 var(--mono); letter-spacing: .1em; color: var(--muted); opacity: .8; }
+  .grid button .top { display: flex; width: 100%; align-items: center; justify-content: space-between; }
+  .grid button:active { transform: scale(0.97); }
+  .grid button[aria-current="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 9%, var(--card)); box-shadow: inset 4px 0 0 var(--c); }
+  .grid button[disabled] { opacity: .55; }
+  .grid button.wide { grid-column: span 2; min-height: 60px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; }
+  .grid button.wide .top { width: auto; gap: 12px; }
+  .msg { min-height: 20px; margin: 14px 2px 0; font-size: 14px; color: var(--muted); }
+  footer { margin-top: 26px; text-align: center; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body class="has-tabs">
+<main>
+  <div class="brand"><b>Hub</b><span class="label" id="clock"></span></div>
+  <section class="now panel" aria-live="polite">
+    <div class="row"><span class="lamp" id="icon"></span><span class="label">Current status</span></div>
+    <h1 id="label">…</h1>
+    <div class="sub label" id="since"></div>
+    <div class="targets" id="targets"></div>
+  </section>
+  <div class="section label">Set status</div>
+  <div class="grid" id="grid"></div>
+  <p class="msg" id="msg"></p>
+  <footer><a class="label" href="/logout">Log out</a></footer>
+</main>
+<nav class="tabs" aria-label="Hub">
+  <a href="/app" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Status</a>
+  <a href="/inbox"><svg viewBox="0 0 24 24"><path d="M4 13l2.5-7h11L20 13v5H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></svg>Inbox<span class="badge" id="tab-unseen" hidden></span></a>
+</nav>
+<script>
+// Order, colour and hotkey number all come from presets.json ("key", "color").
+const ordered = () => Object.keys(presets).sort((a, b) => (presets[a].key ?? 99) - (presets[b].key ?? 99));
+const tone = (k) => presets[k]?.color || 'var(--muted)';
+let presets = {}, status = {}, busy = null;
+const $ = (id) => document.getElementById(id);
+const time = (d) => new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+async function api(path, opts) {
+  const r = await fetch(path, { cache: 'no-store', ...opts });
+  if (r.status === 401) { location.href = '/login'; throw new Error('log in'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+  return r.json();
+}
+
+function render() {
+  const p = status.pending || status.preset;
+  document.querySelector('.now').style.setProperty('--c', tone(p));
+  $('icon').classList.toggle('pending', !!status.pending);
+  $('label').textContent = status.pending ? `Switching to ${presets[status.pending]?.label || status.pending}…` : (status.label || '—');
+  $('since').textContent = status.at && !status.pending
+    ? `Since ${time(status.at)}${status.source === 'calendar' ? ' · from calendar' : ''}${status.until ? ` · until ${time(status.until)}` : ''}${status.autoEnd ? `, then ${presets[status.autoEnd.then]?.label || status.autoEnd.then}` : ''}` : '';
+  $('clock').textContent = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  $('msg').textContent = status.diskFreeGB != null && status.diskFreeGB < 2 ? `💾 Your Mac is almost out of disk space (${status.diskFreeGB} GB free).` : '';
+  $('targets').innerHTML = (status.results || []).map((r) => {
+    const name = r.target.replace('slack:', 'Slack ').replace(/^whatsapp$/, 'WhatsApp');
+    const cls = r.ok === null ? '' : r.ok ? 'ok' : 'bad';
+    return `<span class="${cls}">${r.ok === null ? '…' : r.ok ? '●' : '✕'} ${name}</span>`;
+  }).join('');
+  const n = status.inboxUnseen || 0;
+  $('tab-unseen').hidden = !n; $('tab-unseen').textContent = n;
+  $('grid').innerHTML = ordered().map((k, i, arr) =>
+    `<button data-p="${k}" style="--c:${tone(k)}" aria-current="${k === p}" ${busy ? 'disabled' : ''} class="${i === arr.length - 1 && arr.length % 2 ? 'wide' : ''}">
+      <span class="top"><span class="lamp"></span><span class="k">${presets[k].key != null ? String(presets[k].key).padStart(2, '0') : ''}</span></span><span>${presets[k].label}</span></button>`).join('');
+}
+
+async function refresh() {
+  try { status = await api('/status'); render(); } catch (e) { $('msg').textContent = `Can’t reach your Mac: ${e.message}`; }
+}
+
+$('grid').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button'); if (!b || busy) return;
+  busy = b.dataset.p; $('msg').textContent = ''; status = { ...status, pending: busy }; render();
+  try {
+    status = await api(`/preset/${busy}`, { method: 'POST' });
+    if (navigator.vibrate) navigator.vibrate(15);
+  } catch (e) { $('msg').textContent = `Didn’t switch: ${e.message}`; }
+  busy = null; render();
+  setTimeout(refresh, 2500); // WhatsApp finishes a moment after Slack
+});
+
+(async () => {
+  try { presets = await api('/presets'); } catch { return; }
+  await refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 10_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>

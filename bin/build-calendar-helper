@@ -1,0 +1,11 @@
+#!/bin/bash
+# Build the StatusHubCalendar helper app into ~/.status-hub/StatusHubCalendar.app (ad-hoc signed).
+set -euo pipefail
+SRC="$(cd "$(dirname "$0")/../calendar-helper" && pwd)"
+APP="$HOME/.status-hub/StatusHubCalendar.app"
+mkdir -p "$APP/Contents/MacOS"
+LABEL="$(grep -E '^STATUS_HUB_LABEL=' "$SRC/../.env" 2>/dev/null | tail -1 | cut -d= -f2-)"
+sed "s/__BUNDLE_ID__/${LABEL:-dev.status-hub}.calendar/" "$SRC/Info.plist" > "$APP/Contents/Info.plist"
+swiftc -O -o "$APP/Contents/MacOS/status-hub-calendar" "$SRC/main.swift"
+codesign --force --sign - "$APP" 2>/dev/null
+echo "built $APP"

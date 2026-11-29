@@ -1,0 +1,18 @@
+{
+  "_comment": "Copy to autoreply.json. Who gets a WhatsApp auto-reply while you're not In. Names as saved on your phone; matching ignores upper/lower case (prefixes also ignore spaces). Everyone else is ignored.",
+  "greeting": "Hi! This is an auto-reply :)",
+  "selfChat": true,
+  "repeatAfterMinutes": 120,
+  "unknownNumbers": false,
+  "nameEquals": [
+    "Alex",
+    "Sam"
+  ],
+  "namePrefix": [
+    "Family",
+    "Team |"
+  ],
+  "groups": [
+    "Project group"
+  ]
+}

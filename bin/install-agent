@@ -1,0 +1,79 @@
+#!/bin/bash
+# Install / reinstall the status-hub launchd agent (starts at login, restarts on crash).
+#   bin/install-agent            install + start
+#   bin/install-agent uninstall  stop + remove
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+envval() { grep -E "^$1=" "$REPO/.env" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+LABEL="$(envval STATUS_HUB_LABEL)"; LABEL="${LABEL:-dev.status-hub}"
+CAL_LABEL="$LABEL.calendar"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOGS="$HOME/Library/Logs/status-hub"
+NODE="$(command -v node)"
+DOMAIN="gui/$(id -u)"
+
+launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+if [[ "${1:-}" == "uninstall" ]]; then
+  launchctl bootout "$DOMAIN/$CAL_LABEL" 2>/dev/null || true
+  rm -f "$PLIST" "$HOME/Library/LaunchAgents/$CAL_LABEL.plist"; echo "removed $LABEL (+ calendar helper)"; exit 0
+fi
+
+mkdir -p "$LOGS"
+cat > "$PLIST" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$NODE</string>
+    <string>--env-file-if-exists=.env</string>
+    <string>src/server.js</string>
+  </array>
+  <key>WorkingDirectory</key><string>$REPO</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>StandardOutPath</key><string>$LOGS/hub.log</string>
+  <key>StandardErrorPath</key><string>$LOGS/hub.err.log</string>
+</dict>
+</plist>
+PL
+plutil -lint "$PLIST" >/dev/null
+launchctl bootstrap "$DOMAIN" "$PLIST"
+echo "installed $LABEL (node: $NODE)"
+
+# Calendar helper (macOS Calendar → ~/.status-hub/calendar-mac.json every minute), if configured.
+CAL_PLIST="$HOME/Library/LaunchAgents/$CAL_LABEL.plist"
+CAL_APP="$HOME/.status-hub/StatusHubCalendar.app/Contents/MacOS/status-hub-calendar"
+launchctl bootout "$DOMAIN/$CAL_LABEL" 2>/dev/null || true
+CONTAINS="$(envval CAL_MAC_CONTAINS)"
+SOURCE="$(envval CAL_MAC_SOURCE)"
+if [[ -n "$CONTAINS" && -x "$CAL_APP" ]]; then
+  cat > "$CAL_PLIST" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$CAL_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$CAL_APP</string>
+    <string>--calendar-contains</string><string>$CONTAINS</string>
+    <string>--source</string><string>${SOURCE:-mac}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>$LOGS/calendar.log</string>
+  <key>StandardErrorPath</key><string>$LOGS/calendar.log</string>
+</dict>
+</plist>
+PL
+  plutil -lint "$CAL_PLIST" >/dev/null
+  launchctl bootstrap "$DOMAIN" "$CAL_PLIST"
+  echo "installed $CAL_LABEL (every 60 s, calendars containing \"$CONTAINS\")"
+fi
+echo "logs: $LOGS"

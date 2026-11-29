@@ -1,0 +1,172 @@
+{
+  "in": {
+    "label": "In",
+    "key": 1,
+    "icon": "🟢",
+    "color": "#5e9a94",
+    "aliases": [
+      "back"
+    ],
+    "calendarOverridable": true,
+    "slack": {
+      "text": "",
+      "emoji": "",
+      "presence": "auto",
+      "dndMinutes": 0,
+      "expireMinutes": 0
+    },
+    "whatsapp": {
+      "about": "",
+      "emoji": null,
+      "minutes": 0,
+      "autoReply": null
+    }
+  },
+  "away": {
+    "label": "Away",
+    "key": 2,
+    "icon": "🚶",
+    "color": "#c09a5f",
+    "slack": {
+      "text": "Away",
+      "emoji": ":walking:",
+      "presence": "away",
+      "dndMinutes": 0,
+      "expireMinutes": 0
+    },
+    "whatsapp": {
+      "about": "Away for a bit",
+      "emoji": "🚶",
+      "minutes": 0,
+      "autoReply": "🚶 I've stepped away for a little while. Your message is logged, and I'll get back to you soon. Thanks for your patience!",
+      "followUp": "🚶 Still away for a bit. Your new message is logged too."
+    }
+  },
+  "meeting": {
+    "label": "Meeting",
+    "key": 3,
+    "icon": "🗓️",
+    "color": "#6b8caf",
+    "endsAfterMinutes": 60,
+    "aliases": [
+      "meet"
+    ],
+    "slack": {
+      "text": "In a meeting",
+      "emoji": ":spiral_calendar_pad:",
+      "presence": "auto",
+      "dndMinutes": 60,
+      "expireMinutes": 60
+    },
+    "whatsapp": {
+      "about": "In a meeting",
+      "emoji": "🗓️",
+      "minutes": 60,
+      "autoReply": "🗓️ I'm in a meeting until {until}. Your message is logged, and I'll get back to you right after. Thanks for your patience!",
+      "followUp": "🗓️ Still in the meeting (until {until}). Your new message is logged too."
+    }
+  },
+  "out": {
+    "label": "Out",
+    "key": 4,
+    "icon": "🔴",
+    "color": "#c0605a",
+    "slack": {
+      "text": "Out for the day",
+      "emoji": ":red_circle:",
+      "presence": "away",
+      "dndMinutes": 720,
+      "expireMinutes": 0
+    },
+    "whatsapp": {
+      "about": "Out, will reply once available",
+      "emoji": "🔴",
+      "minutes": 0,
+      "autoReply": "🔴 I'm out at the moment. Your message is logged, and I'll get back to you once I'm back. Thanks for understanding!",
+      "followUp": "🔴 Still out. Your new message is logged too."
+    }
+  },
+  "work-a": {
+    "label": "Work A",
+    "key": 5,
+    "icon": "🔵",
+    "color": "#6d8fb8",
+    "calendarOverridable": true,
+    "_comment": "Working in one Slack workspace, away in the other. Rename the workspaces to match SLACK_WORKSPACES.",
+    "slackByWorkspace": {
+      "workspace-a": {
+        "text": "Working",
+        "emoji": ":computer:",
+        "presence": "auto",
+        "dndMinutes": 0,
+        "expireMinutes": 0
+      },
+      "workspace-b": {
+        "text": "Away",
+        "emoji": ":walking:",
+        "presence": "away",
+        "dndMinutes": 0,
+        "expireMinutes": 0
+      }
+    },
+    "whatsapp": {
+      "about": "Focused on work",
+      "emoji": "💻",
+      "minutes": 0,
+      "autoReply": "💻 I'm focused on work right now. Your message is logged, and I'll get back to you on my next break. Thanks for your patience!",
+      "followUp": "💻 Still focused on work. Your new message is logged too."
+    }
+  },
+  "sleep": {
+    "label": "Sleep",
+    "key": 7,
+    "icon": "😴",
+    "color": "#8580b8",
+    "endsAt": "09:00",
+    "then": "in",
+    "aliases": [
+      "gn",
+      "night"
+    ],
+    "keepAwake": true,
+    "slack": {
+      "text": "Sleeping",
+      "emoji": ":sleeping:",
+      "presence": "away",
+      "dndMinutes": 600,
+      "expireMinutes": 0
+    },
+    "whatsapp": {
+      "about": "Asleep, will reply in the morning",
+      "emoji": "😴",
+      "minutes": 0,
+      "autoReply": "😴 I'm asleep right now. Your message is logged, and I'll get back to you in the morning. Take care!",
+      "followUp": "😴 Still asleep. Your new message is logged too."
+    }
+  },
+  "focus": {
+    "label": "Personal work",
+    "key": 8,
+    "icon": "🛠️",
+    "color": "#8a9a5c",
+    "aliases": [
+      "pw",
+      "busy"
+    ],
+    "calendarOverridable": true,
+    "slack": {
+      "text": "Away",
+      "emoji": ":walking:",
+      "presence": "away",
+      "dndMinutes": 0,
+      "expireMinutes": 0
+    },
+    "whatsapp": {
+      "about": "Occupied",
+      "emoji": "🛠️",
+      "minutes": 0,
+      "autoReply": "🛠️ I'm occupied with some personal work right now. Your message is logged, and I'll get back to you soon. Thanks for your patience!",
+      "followUp": "🛠️ Still occupied. Your new message is logged too."
+    }
+  }
+}

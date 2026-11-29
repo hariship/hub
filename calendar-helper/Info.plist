@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>__BUNDLE_ID__</string>
+  <key>CFBundleName</key><string>Status Hub Calendar</string>
+  <key>CFBundleDisplayName</key><string>Status Hub Calendar</string>
+  <key>CFBundleExecutable</key><string>status-hub-calendar</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSUIElement</key><true/>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Status Hub reads your meetings to set your Slack and WhatsApp status to "In a meeting" automatically. It never changes your calendar.</string>
+  <key>NSCalendarsUsageDescription</key><string>Status Hub reads your meetings to set your Slack and WhatsApp status to "In a meeting" automatically. It never changes your calendar.</string>
+</dict>
+</plist>

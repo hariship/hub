@@ -1,0 +1,9 @@
+#!/bin/bash
+# Print skhd hotkey lines for every preset that has a "key" (1–9) in presets.json:
+#   Control Option <key>  and  F<12+key> (for a macro pad).
+#   bin/gen-hotkeys >> ~/.config/skhd/skhdrc && skhd -r
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+CFG="$REPO/presets.json"; [[ -f "$CFG" ]] || CFG="$REPO/presets.example.json"
+echo "# Hub ($REPO)"
+jq -r --arg bin "$REPO/bin/preset" 'to_entries[] | select(.value.key != null) |
+  "ctrl + alt - \(.value.key) : \($bin) \(.key)\nf\(12 + .value.key) : \($bin) \(.key)"' "$CFG"

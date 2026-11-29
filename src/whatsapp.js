@@ -1,0 +1,409 @@
+// WhatsApp adapter: a separate WhatsApp Web session (its own Chrome profile,
+// linked once by QR) that sets the "About" text. Uses the installed Google Chrome.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import QRCode from 'qrcode';
+import wweb from 'whatsapp-web.js';
+
+const { Client, LocalAuth } = wweb;
+const DIR = path.join(os.homedir(), '.status-hub');
+export const QR_FILE = path.join(DIR, 'whatsapp-qr.png');
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+let client = null;
+let state = 'off'; // off | starting | qr | syncing | ready | error
+let detail = '';
+let qrOpened = false;
+let readyWaiters = [];
+// Auto-reply while away: { text, since, preset } or null.
+let autoReply = null;
+const replied = new Map(); // chatId -> time we last auto-replied
+// Saved to disk so a hub restart doesn't send everyone the same reply again.
+const REPLIED_FILE = path.join(os.homedir(), '.status-hub', 'autoreply-replied.json');
+function saveReplied(preset) {
+  try { fs.writeFileSync(REPLIED_FILE, JSON.stringify({ preset, chats: Object.fromEntries(replied) })); } catch {}
+}
+function loadReplied(preset) {
+  try {
+    const j = JSON.parse(fs.readFileSync(REPLIED_FILE, 'utf8'));
+    if (j.preset === preset) for (const [k, t] of Object.entries(j.chats || {})) replied.set(k, t);
+  } catch {}
+}
+// The greeting (autoreply.json "greeting") only on a person's first auto-reply of the day (Mac's time zone).
+const GREETED_FILE = path.join(os.homedir(), '.status-hub', 'autoreply-greeted.json');
+const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD, local time
+function greetedToday(key) {
+  try { return JSON.parse(fs.readFileSync(GREETED_FILE, 'utf8'))[key] === today(); } catch { return false; }
+}
+function markGreeted(key) {
+  let g = {}; try { g = JSON.parse(fs.readFileSync(GREETED_FILE, 'utf8')); } catch {}
+  for (const k of Object.keys(g)) if (g[k] !== today()) delete g[k]; // forget earlier days
+  g[key] = today();
+  try { fs.writeFileSync(GREETED_FILE, JSON.stringify(g)); } catch {}
+}
+// Texts we just sent, so our own reply landing in the self chat isn't treated as a new message.
+const recentlySent = new Set();
+// Someone who writes again this long after our last reply gets another one.
+const repeatAfterMs = () => Number(rules().repeatAfterMinutes ?? 120) * 60_000;
+export const autoReplyMode = () => process.env.WHATSAPP_AUTOREPLY || 'off'; // off | dryrun | on
+export const autoReplyLog = [];
+
+// Audience rules from autoreply.json (names as saved on your phone, case-insensitive):
+//   unknownNumbers — numbers not in your contacts (direct chats only)
+//   nameEquals     — exact contact name, e.g. "CH"
+//   namePrefix     — contact name starts with, e.g. "Family"
+//   groups         — exact group names; replies once per group per away stretch
+// Your list lives in autoreply.json (not committed); autoreply.example.json is the template.
+function rulesFile() {
+  const own = new URL('../autoreply.json', import.meta.url);
+  return fs.existsSync(own) ? own : new URL('../autoreply.example.json', import.meta.url);
+}
+function rules() { return JSON.parse(fs.readFileSync(rulesFile(), 'utf8')); }
+const norm = (x) => String(x || '').trim().toLowerCase();
+export function audienceMatch(contact, r = rules()) {
+  if (!contact.isMyContact) return r.unknownNumbers ? 'unknown number' : null;
+  const saved = norm(contact.name);
+  if (!saved) return null;
+  if ((r.nameEquals || []).some((n) => norm(n) === saved)) return `contact "${contact.name}"`;
+  // Prefixes ignore spaces, so "HK|" also matches "HK | Name" and "HK  |Name".
+  const squash = (x) => norm(x).replace(/\s+/g, '');
+  for (const p of r.namePrefix || []) if (squash(saved).startsWith(squash(p))) return `name starts with "${p}"`;
+  return null;
+}
+export function groupMatch(groupName, r = rules()) {
+  return (r.groups || []).some((g) => norm(g) === norm(groupName)) ? `group "${groupName}"` : null;
+} // last few decisions, for /status and tests
+let idleTimer = null;
+
+// Right after a fresh QR link WhatsApp is still syncing your address book, so saved
+// contacts briefly look like unknown numbers. Don't auto-reply to "unknown" senders
+// until the sync has had time to finish.
+const FRESH_LINK_GRACE_MS = Number(process.env.WHATSAPP_FRESH_LINK_GRACE_MINUTES ?? 30) * 60_000;
+let sawQr = false;
+let unknownOkAfter = 0;
+
+// On demand by default: Chrome starts on a key press and closes after this much idle time.
+// 0 = keep it running all the time.
+const IDLE_MS = Number(process.env.WHATSAPP_IDLE_SECONDS ?? 120) * 1000;
+const READY_TIMEOUT_MS = 90_000;
+
+export const enabled = () => process.env.WHATSAPP_ENABLED === '1';
+export const alwaysOn = () => IDLE_MS === 0;
+export const status = () => ({ state, detail });
+
+function settle(err) {
+  const ws = readyWaiters; readyWaiters = [];
+  for (const w of ws) err ? w.reject(err) : w.resolve();
+}
+
+export function start() {
+  if (!enabled() || client) return;
+  state = 'starting'; detail = '';
+  client = new Client({
+    authStrategy: new LocalAuth({ dataPath: path.join(DIR, 'whatsapp') }),
+    puppeteer: { executablePath: CHROME, headless: true, args: ['--no-first-run'] },
+  });
+
+  client.on('qr', async (qr) => {
+    sawQr = true;
+    state = 'qr';
+    detail = 'not linked: scan the QR (menu bar → WhatsApp)';
+    await QRCode.toFile(QR_FILE, qr, { width: 360 });
+    console.log(`[whatsapp] QR ready: ${QR_FILE}`);
+    // A press can't wait for a human to scan; fail it now, keep Chrome up for linking.
+    settle(new Error('WhatsApp not linked: scan the QR from the menu bar'));
+    if (!qrOpened) { qrOpened = true; execFile('open', [`http://127.0.0.1:${process.env.PORT || 7777}/whatsapp`]); }
+  });
+  client.on('authenticated', () => {
+    state = 'syncing'; detail = 'linked, loading';
+    fs.rmSync(QR_FILE, { force: true });
+    console.log('[whatsapp] authenticated');
+  });
+  client.on('message', (msg) => onIncoming(msg).catch((e) => console.error('[whatsapp] auto-reply', e)));
+  // Your own "Message yourself" chat (handy for testing). Messages you send there come
+  // from you, so they need message_create; once-per-status-change prevents reply loops.
+  client.on('message_create', async (msg) => {
+    if (!msg.fromMe || !rules().selfChat || msg.body?.startsWith('/autoreply-test')) return;
+    try {
+      // The self chat may be addressed by your number (@c.us) or a privacy id (@lid),
+      // so ask WhatsApp whether the chat's contact is you rather than comparing ids.
+      const me = client.info?.wid?._serialized;
+      const isSelfChat = msg.to === me || msg.to === msg.from || (await client.getContactById(msg.to))?.isMe;
+      if (isSelfChat) await onIncoming(msg, { selfTest: true });
+    } catch (e) { console.error('[whatsapp] self-chat check', e.message); }
+  });
+  if (process.env.WHATSAPP_AUTOREPLY_SELFTEST === '1') {
+    // Test hook: a message to yourself starting with "/autoreply-test" is treated as incoming.
+    client.on('message_create', (msg) => {
+      if (msg.fromMe && msg.body?.startsWith('/autoreply-test')) onIncoming(msg, { selfTest: true }).catch(console.error);
+    });
+  }
+  client.on('auth_failure', (m) => { state = 'error'; detail = `auth failure: ${m}`; settle(new Error(detail)); });
+  client.on('ready', () => {
+    state = 'ready';
+    detail = client.info?.pushname || '';
+    fs.rmSync(QR_FILE, { force: true });
+    console.log(`[whatsapp] ready as ${detail}`);
+    if (sawQr) {
+      sawQr = false;
+      unknownOkAfter = Date.now() + FRESH_LINK_GRACE_MS;
+      console.log(`[whatsapp] fresh link: no auto-replies to unknown numbers for ${FRESH_LINK_GRACE_MS / 60_000} min while contacts sync`);
+    }
+    settle();
+  });
+  client.on('disconnected', async (reason) => {
+    console.log(`[whatsapp] disconnected: ${reason}`);
+    const c = client; client = null;
+    try { await c?.destroy(); } catch {}
+    state = reason === 'LOGOUT' ? 'error' : 'off';
+    detail = reason === 'LOGOUT' ? 'unlinked from phone: relink from the menu bar' : '';
+    qrOpened = false;
+    settle(new Error(`WhatsApp disconnected: ${reason}`));
+    if (alwaysOn() && reason !== 'LOGOUT') setTimeout(start, 5000);
+  });
+
+  client.initialize().then(() => {
+    // If Chrome dies underneath us (killed, crashed), don't keep claiming "ready".
+    const c = client;
+    c?.pupBrowser?.on('disconnected', () => {
+      if (client !== c) return; // we closed it on purpose
+      console.log('[whatsapp] Chrome went away; restarting it if auto-reply needs it');
+      client = null; state = 'off'; detail = '';
+      if (autoReply && autoReplyMode() !== 'off') setTimeout(() => ensureReady().catch((e) => console.error('[whatsapp] restart', e.message)), 3000);
+    });
+  }).catch((e) => {
+    state = 'error'; detail = e.message; console.error('[whatsapp]', e);
+    settle(e);
+  });
+}
+
+export async function ensureReady() {
+  clearTimeout(idleTimer);
+  if (state === 'ready' && client) return;
+  if (!client) start();
+  if (state === 'qr') throw new Error('WhatsApp not linked: scan the QR from the menu bar');
+  await new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`WhatsApp didn't load within ${READY_TIMEOUT_MS / 1000}s`)), READY_TIMEOUT_MS);
+    readyWaiters.push({ resolve: () => { clearTimeout(t); resolve(); }, reject: (e) => { clearTimeout(t); reject(e); } });
+  });
+}
+
+function scheduleIdleStop() {
+  if (alwaysOn() || autoReply) return; // must stay up to see incoming messages while away
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(async () => {
+    if (state !== 'ready') return; // keep Chrome up while linking
+    console.log('[whatsapp] idle, closing Chrome');
+    await stop();
+  }, IDLE_MS);
+}
+
+// WhatsApp replaced the old About with "text status" (text + emoji + optional expiry).
+// whatsapp-web.js 1.34.8 still calls the removed WAWebContactStatusBridge.setMyStatus,
+// so call WhatsApp's own action (the one its About editor uses) directly.
+// It resolves after the server confirms, and updates the local "me" contact on success.
+export async function setAbout(text, emoji = null, minutes = 0) {
+  await ensureReady();
+  const toastText = await client.pupPage.evaluate(async (text, emoji, secs) => {
+    const r = await window.require('WAWebTextStatusAction').setMyTextStatus({
+      text: text || null,
+      emoji: emoji || null,
+      duration: secs, // -1 = no expiry
+    });
+    return String(r?.text ?? r?.actionText ?? '');
+  }, text, emoji, minutes > 0 ? minutes * 60 : -1);
+  scheduleIdleStop();
+  if (/couldn.t/i.test(toastText)) throw new Error(`WhatsApp: ${toastText}`);
+}
+
+export async function readAbout() {
+  await ensureReady();
+  scheduleIdleStop();
+  return client.pupPage.evaluate(() => {
+    const me = window.require('WAWebContactCollection').ContactCollection.getMeContact();
+    return {
+      about: me?.textStatusString ?? null,
+      emoji: me?.textStatusEmoji ?? null,
+      expiresInSec: me?.textStatusEphemeralDuration ?? null,
+      updated: me?.textStatusLastUpdateTime ? new Date(me.textStatusLastUpdateTime * 1000).toISOString() : null,
+    };
+  });
+}
+
+// ---- inbox: every message that arrives while you're away, kept on this Mac only ----
+export const INBOX_FILE = path.join(os.homedir(), '.status-hub', 'inbox.jsonl');
+const MEDIA_LABEL = { image: '📷 Photo', video: '🎥 Video', ptt: '🎤 Voice message', audio: '🎵 Audio', document: '📄 Document',
+  sticker: '🌟 Sticker', location: '📍 Location', vcard: '👤 Contact card', multi_vcard: '👥 Contacts', call_log: '📞 Call', poll_creation: '📊 Poll' };
+// Kept in memory (reads are free) and appended to the file; old messages are cleared by
+// cleanupInbox(), which the hub runs at start and once a day.
+//   INBOX_KEEP_DAYS      default 30, 0 = keep forever
+//   INBOX_MAX_MESSAGES   default 5000, newest kept (protects against a flooding group)
+const keepDays = () => Number(process.env.INBOX_KEEP_DAYS ?? 30);
+const maxMessages = () => Number(process.env.INBOX_MAX_MESSAGES ?? 5000);
+const MAX_TEXT = 4000;
+let inbox = null; // loaded lazily
+function loadInbox() {
+  if (inbox) return inbox;
+  let lines = [];
+  try { lines = fs.readFileSync(INBOX_FILE, 'utf8').split('\n').filter(Boolean); } catch {}
+  inbox = lines.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); // skip a corrupt line
+  return inbox;
+}
+function inboxAdd(entry) {
+  if (entry.text && entry.text.length > MAX_TEXT) entry.text = entry.text.slice(0, MAX_TEXT) + ' …';
+  loadInbox().push(entry);
+  try { fs.appendFileSync(INBOX_FILE, JSON.stringify(entry) + '\n'); } catch (e) { console.error('[inbox]', e.message); }
+}
+export function readInbox() { return loadInbox(); }
+export function inboxSettings() { return { keepDays: keepDays(), maxMessages: maxMessages() }; }
+// Drop messages older than INBOX_KEEP_DAYS and beyond INBOX_MAX_MESSAGES; rewrite the file atomically.
+export function cleanupInbox() {
+  const all = loadInbox();
+  const days = keepDays();
+  let kept = days > 0 ? all.filter((e) => Date.parse(e.at) >= Date.now() - days * 86_400_000) : all;
+  if (kept.length > maxMessages()) kept = kept.slice(-maxMessages());
+  if (kept.length === all.length) return 0;
+  const tmp = INBOX_FILE + '.tmp';
+  fs.writeFileSync(tmp, kept.map((e) => JSON.stringify(e)).join('\n') + (kept.length ? '\n' : ''));
+  fs.renameSync(tmp, INBOX_FILE);
+  inbox = kept;
+  return all.length - kept.length;
+}
+// Forget greetings from earlier days (the file only needs today's).
+export function cleanupGreeted() {
+  try {
+    const g = JSON.parse(fs.readFileSync(GREETED_FILE, 'utf8'));
+    for (const k of Object.keys(g)) if (g[k] !== today()) delete g[k];
+    fs.writeFileSync(GREETED_FILE, JSON.stringify(g));
+  } catch {}
+}
+
+function note(entry) {
+  autoReplyLog.unshift({ at: new Date().toISOString(), ...entry });
+  autoReplyLog.length = Math.min(autoReplyLog.length, 20);
+  const t = new Date().toLocaleTimeString(process.env.LOCALE || undefined, { hour: 'numeric', minute: '2-digit' });
+  console.log(`[${t}] [whatsapp] auto-reply ${entry.action}: ${entry.chat}${entry.reason ? ` (${entry.reason})` : ''}`);
+}
+
+// WhatsApp can deliver the same message twice (e.g. under your number and a privacy id).
+const seenIds = new Set();
+// Messages that reach us this late (laptop was asleep/offline) are logged but not auto-replied:
+// "in a meeting until 4 PM" sent at 7 PM would be wrong.
+const lateMs = () => Number(process.env.AUTOREPLY_MAX_DELAY_MINUTES ?? 15) * 60_000;
+
+async function onIncoming(msg, { selfTest = false } = {}) {
+  if (!autoReply || autoReplyMode() === 'off') return;
+  const mid = msg.id?._serialized;
+  if (mid) {
+    if (seenIds.has(mid)) return;
+    seenIds.add(mid);
+    if (seenIds.size > 2000) seenIds.delete(seenIds.values().next().value);
+  }
+  const chatId = msg.fromMe && selfTest ? msg.to : msg.from;
+  if (selfTest && recentlySent.has(msg.body)) return; // our own reply in the self chat
+  if (!selfTest) {
+    if (msg.fromMe) return;
+    if (msg.isStatus || chatId === 'status@broadcast') return;
+    if (/@(broadcast|newsletter)$/.test(chatId)) return; // broadcast lists, channels
+    if (msg.timestamp * 1000 < autoReply.since) return; // only messages after you went away
+  }
+  let name = chatId, why = 'self-test', sender = null;
+  const isGroup = chatId.endsWith('@g.us');
+  const record = (entry) => {
+    note(entry);
+    inboxAdd({
+      at: new Date((msg.timestamp || Date.now() / 1000) * 1000).toISOString(),
+      session: autoReply.since, preset: autoReply.preset,
+      chat: entry.chat, group: isGroup, sender, self: selfTest,
+      text: msg.body || '', kind: msg.type === 'chat' ? null : (MEDIA_LABEL[msg.type] || msg.type),
+      action: entry.action, reason: entry.reason || null,
+    });
+    return null;
+  };
+  try {
+    if (isGroup) {
+      const chat = await msg.getChat();
+      name = chat.name || chatId;
+      if (!selfTest) {
+        why = groupMatch(chat.name);
+        if (!why) return; // most groups: stay silent, don't even log
+      }
+      try { const a = await msg.getContact(); sender = a.name || a.pushname || a.number || null; } catch {}
+    } else {
+      const c = await msg.getContact();
+      name = c.name || c.pushname || c.number || chatId;
+    }
+    if (!selfTest && !chatId.endsWith('@g.us')) {
+      const contact = await msg.getContact();
+      why = audienceMatch(contact);
+      if (!why) return record({ action: 'ignore', chat: name, reason: 'not in auto-reply list' });
+      if (why === 'unknown number') {
+        if (Date.now() < unknownOkAfter) return record({ action: 'ignore', chat: name, reason: 'contacts still syncing after relink' });
+        // A privacy id (@lid) we can't map to a phone number isn't proof of a stranger.
+        if (chatId.endsWith('@lid') && !contact.number) return record({ action: 'ignore', chat: name, reason: 'sender not resolved yet' });
+      }
+    }
+  } catch (e) { if (!selfTest) return record({ action: 'ignore', chat: name, reason: `contact lookup failed: ${e.message}` }); }
+  // Your self chat shows up under both your number and a privacy id; count it once.
+  const key = selfTest ? 'self' : chatId;
+  const last = replied.get(key);
+  if (last && Date.now() - last < repeatAfterMs()) {
+    return record({ action: 'skip', chat: name, reason: `replied ${Math.round((Date.now() - last) / 60_000)} min ago` });
+  }
+  const lateBy = Date.now() - msg.timestamp * 1000;
+  if (!selfTest && lateBy > lateMs()) {
+    return record({ action: 'logged', chat: name, reason: `arrived ${Math.round(lateBy / 60_000)} min late, no auto-reply` });
+  }
+  // First reply in this status stretch → the full message; later ones (after the repeat window) → short follow-up.
+  let text = last && autoReply.followUp ? autoReply.followUp : autoReply.text;
+  const greet = rules().greeting;
+  if (greet && !greetedToday(key)) text = `${greet}\n${text}`;
+  replied.set(key, Date.now());
+  saveReplied(autoReply.preset);
+  // While self-testing, real contacts are never messaged: they're treated as dry-run.
+  const mode = process.env.WHATSAPP_AUTOREPLY_SELFTEST === '1' && !selfTest ? 'dryrun' : autoReplyMode();
+  if (mode === 'dryrun') return record({ action: 'would-reply', chat: name, reason: why, text });
+  recentlySent.add(text); setTimeout(() => recentlySent.delete(text), 60_000);
+  await client.sendMessage(chatId, text);
+  if (greet) markGreeted(key);
+  record({ action: last ? 'replied (follow-up)' : 'replied', chat: name, reason: why, text });
+}
+
+// Called on every preset change. cfg = { text, preset } to enable, null to disable.
+// resume: true after a hub restart — keep who we already replied to for this preset.
+export async function setAutoReply(cfg, { resume = false } = {}) {
+  replied.clear();
+  if (resume && cfg) loadReplied(cfg.preset); else saveReplied(cfg?.preset ?? null);
+  autoReply = cfg ? { ...cfg, since: Date.now() } : null;
+  if (autoReply && autoReplyMode() !== 'off') { clearTimeout(idleTimer); await ensureReady(); }
+  else scheduleIdleStop();
+}
+
+export async function sendToSelf(text) {
+  await ensureReady();
+  await client.sendMessage(client.info.wid._serialized, text);
+  scheduleIdleStop();
+}
+
+
+export async function stop() {
+  clearTimeout(idleTimer);
+  const c = client; client = null;
+  if (c) { try { await c.destroy(); } catch {} }
+  state = 'off'; detail = '';
+}
+
+export async function debugShot(file) {
+  if (!client?.pupPage) throw new Error('no page');
+  await client.pupPage.screenshot({ path: file });
+  const info = await client.pupPage.evaluate(() => ({
+    title: document.title,
+    hasWWebJS: !!window.WWebJS,
+    debugVersion: window.Debug?.VERSION,
+  }));
+  let st = null; try { st = await client.getState(); } catch (e) { st = 'err: ' + e.message; }
+  return { ...info, waState: st, ours: state };
+}
+

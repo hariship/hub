@@ -1,0 +1,56 @@
+/* Hub theme: Space Grotesk titles, Inter body, JetBrains Mono labels, slate-blue accent,
+   LCARS-style corners, faint grid texture (light) / scanlines (dark).
+   Status colours come from each preset's "color" in presets.json. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+:root {
+  --bg: #f7f6f1; --bg2: #efeee7; --card: #fbfaf6;
+  --ink: #1f2328; --ink2: #4b525a; --muted: #80868e; --title: #1f2328; --line: #d9dbd8;
+  --accent: #3f5a74; --accent-hover: #2c4256; --accent-soft: #e3e8ec; --on-accent: #f7f6f1;
+  --ok: #4f7a5a; --bad: #b0504c; --new: #c0563f;
+  --texture: linear-gradient(#3f5a7409 1px, transparent 1px), linear-gradient(90deg, #3f5a7409 1px, transparent 1px);
+  --texture-size: 28px 28px;
+  --glow: none;
+  --display: 'Space Grotesk', system-ui, sans-serif;
+  --body: 'Inter', system-ui, -apple-system, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --lcars: 10px 2px 2px 2px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111316; --bg2: #1a1d22; --card: #16191d;
+    --ink: #c8c8c8; --ink2: #a3a3a3; --muted: #888888; --title: #d6d8dc; --line: #2e3035;
+    --accent: #6b8caf; --accent-hover: #8ba7c6; --accent-soft: #1b2330; --on-accent: #111316;
+    --ok: #7a9b7c; --bad: #cc6666; --new: #e08a6a;
+    --texture: repeating-linear-gradient(to bottom, transparent 0, transparent 2px, #00000028 2px, #00000028 3px);
+    --texture-size: auto;
+    --glow: 0 0 8px #6b8caf55;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { background: var(--bg); }
+body {
+  margin: 0; color: var(--ink); font: 15px/1.5 var(--body);
+  background-color: var(--bg); background-image: var(--texture); background-size: var(--texture-size);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { font-family: var(--display); color: var(--title); letter-spacing: -0.01em; }
+a { color: var(--accent); }
+.label { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--lcars); }
+/* status tone: a small square-ish "lamp", like the blog's LCARS chips */
+.lamp { display: inline-block; width: 10px; height: 10px; border-radius: 3px 1px 1px 1px; background: var(--c); flex: none; }
+
+/* bottom tab bar (app shell) */
+.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-top: 1px solid var(--line); padding: 6px 8px calc(env(safe-area-inset-bottom) + 6px); }
+.tabs a { position: relative; flex: 1; max-width: 160px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 6px 0 4px; text-decoration: none; color: var(--muted); font: 500 10.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.tabs a svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tabs a[aria-current="page"] { color: var(--accent); }
+.tabs a[aria-current="page"]::before { content: ""; position: absolute; top: -7px; width: 28px; height: 2px; background: var(--accent); box-shadow: var(--glow); }
+.tabs .badge { position: absolute; top: 1px; left: calc(50% + 6px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 3px 1px 1px 1px;
+  background: var(--new); color: #fff; font: 600 10px/16px var(--mono); letter-spacing: 0; text-align: center; }
+.has-tabs main { padding-bottom: calc(env(safe-area-inset-bottom) + 96px) !important; }

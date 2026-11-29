@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hub · Inbox</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hub">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/theme.css?v=3">
+<style>
+  main { max-width: 640px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 18px) 0 0; }
+  .top { display: flex; align-items: center; gap: 10px; padding: 0 16px; margin-bottom: 12px; }
+  .top h1 { margin: 0; font: 600 28px/1.1 var(--display); letter-spacing: -0.02em; flex: 1; }
+  .iconbtn { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); background: var(--card);
+    border-radius: var(--lcars); color: var(--ink2); cursor: pointer; padding: 0; flex: none; }
+  .iconbtn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .controls { padding: 0 16px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 10px; }
+  .chips { display: flex; gap: 6px; }
+  .chip { border: 1px solid var(--line); background: var(--card); color: var(--ink2); border-radius: 999px; padding: 7px 13px;
+    font: 500 13px/1 var(--body); cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  input[type=search] { width: 100%; font: 16px var(--body); padding: 10px 12px; border-radius: var(--lcars);
+    border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  input[type=search]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+  /* conversation list */
+  .day { padding: 16px 16px 6px; }
+  .row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border: 0; background: transparent;
+    color: inherit; text-align: left; cursor: pointer; font: inherit; border-bottom: 1px solid var(--line); }
+  .row:active { background: var(--bg2); }
+  .av { --c: var(--muted); width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 12px 4px 4px 4px;
+    background: color-mix(in srgb, var(--c) 18%, var(--card)); color: var(--c); font: 600 15px/1 var(--display); }
+  .mid { flex: 1; min-width: 0; }
+  .name { display: flex; align-items: center; gap: 6px; font: 600 16px/1.25 var(--body); color: var(--title); }
+  .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grp { font: 500 10px/1 var(--mono); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); flex: none; }
+  .prev { display: block; font: 400 14.5px/1.35 var(--body); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .right { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+  .time { font: 400 12px/1 var(--body); color: var(--muted); }
+  .cnt { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--card); border: 1px solid var(--line);
+    font: 600 11.5px/18px var(--body); color: var(--ink2); text-align: center; }
+  .cnt.new { background: var(--new); border-color: var(--new); color: #fff; }
+  .more { display: block; margin: 16px auto 0; }
+  .empty { text-align: center; color: var(--muted); padding: 56px 24px; font-size: 15px; line-height: 1.5; }
+
+  /* one conversation */
+  .chathead { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+    background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line); margin-top: calc(-18px - env(safe-area-inset-top)); padding-top: calc(env(safe-area-inset-top) + 10px); }
+  .chathead .who { flex: 1; min-width: 0; }
+  .chathead .who b { display: block; font: 600 17px/1.2 var(--body); color: var(--title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread { padding: 8px 16px 0; }
+  .sep { text-align: center; margin: 16px 0 6px; }
+  .sep span { font: 500 10.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+    background: var(--bg); padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; }
+  .note { font: 400 12.5px/1.4 var(--body); color: var(--muted); text-align: center; margin: 8px 0 2px; }
+  .bub { width: fit-content; max-width: 86%; background: var(--card); border: 1px solid var(--line); border-radius: 4px 14px 14px 14px;
+    padding: 8px 12px 6px; margin: 6px 0; font: 400 15.5px/1.45 var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bub .from { display: block; font: 600 13px/1.3 var(--body); color: var(--accent); margin-bottom: 2px; }
+  .bub .kind { color: var(--muted); font-style: italic; }
+  .bub .meta { display: block; text-align: right; font: 400 11px/1.2 var(--body); color: var(--muted); margin-top: 4px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="has-tabs">
+<main id="main"></main>
+<nav class="tabs" aria-label="Hub">
+  <a href="/app"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Status</a>
+  <a href="/inbox" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 13l2.5-7h11L20 13v5H4z"/><path d="M4 13h4.5l1 2.5h5l1-2.5H20"/></svg>Inbox<span class="badge" id="tab-unseen" hidden></span></a>
+</nav>
+<script>
+const PAGE = 15;          // conversations per "Show more"
+const THREAD_PAGE = 30;   // messages per "Show earlier"
+let data = null, showAll = false, q = '', limit = PAGE, threadLimit = THREAD_PAGE, seenAt = undefined, searching = false;
+try { showAll = localStorage.getItem('inbox-all') === '1'; } catch {}
+
+const $main = document.getElementById('main');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const tone = (k) => data?.colors?.[k] || 'var(--muted)';
+const ms = (d) => Date.parse(d);
+const time = (d) => new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+function dayLabel(d) {
+  const x = new Date(d), t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
+  if (x.toDateString() === t.toDateString()) return 'Today';
+  if (x.toDateString() === y.toDateString()) return 'Yesterday';
+  return x.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+const short = (d) => { const l = dayLabel(d); return l === 'Today' ? time(d) : l === 'Yesterday' ? 'Yesterday' : new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+const initials = (n) => (n || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '#';
+const preview = (m) => (m.kind ? m.kind + (m.text ? ' · ' : '') : '') + (m.text || '').replace(/\s+/g, ' ');
+const label = (k) => data?.presets?.[k] || k;
+
+// One row per chat, newest first.
+function conversations() {
+  const rows = (data?.entries || []).filter((e) => showAll || e.action !== 'ignore');
+  const by = new Map();
+  for (const e of rows) {
+    const k = e.self ? '__self' : e.chat;
+    if (!by.has(k)) by.set(k, { key: k, name: e.self ? 'You (self chat)' : e.chat, group: e.group, msgs: [] });
+    by.get(k).msgs.push(e);
+  }
+  let list = [...by.values()].map((c) => ({ ...c, last: c.msgs[c.msgs.length - 1] })).sort((a, b) => ms(b.last.at) - ms(a.last.at));
+  if (q) {
+    const s = q.toLowerCase();
+    list = list.filter((c) => c.name.toLowerCase().includes(s) || c.msgs.some((m) => [m.text, m.sender, m.kind].some((v) => String(v || '').toLowerCase().includes(s))));
+  }
+  return list;
+}
+
+function renderList() {
+  const seen = ms(seenAt || 0) || 0;
+  const list = conversations();
+  let lastDay = '';
+  const rows = list.slice(0, limit).map((c) => {
+    const d = dayLabel(c.last.at); const head = d !== lastDay ? `<div class="day label">${d}</div>` : ''; lastDay = d;
+    const fresh = c.msgs.filter((m) => ms(m.at) > seen).length;
+    return `${head}<button class="row" data-k="${esc(c.key)}">
+      <span class="av" style="--c:${tone(c.last.preset)}">${esc(initials(c.name))}</span>
+      <span class="mid"><span class="name"><span>${esc(c.name)}</span>${c.group ? '<em class="grp">group</em>' : ''}</span>
+        <span class="prev">${c.group && c.last.sender ? `<b>${esc(c.last.sender.split(' ')[0])}:</b> ` : ''}${esc(preview(c.last))}</span></span>
+      <span class="right"><span class="time">${short(c.last.at)}</span><span class="cnt${fresh ? ' new' : ''}">${fresh || c.msgs.length}</span></span>
+    </button>`;
+  }).join('');
+  $main.innerHTML = `
+    <div class="top"><h1>Inbox</h1>
+      <button class="iconbtn" id="sbtn" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button></div>
+    <div class="controls">
+      <input type="search" id="q" placeholder="Search names or messages" value="${esc(q)}" ${searching || q ? '' : 'hidden'}>
+      <div class="chips"><button class="chip" data-f="list" aria-pressed="${!showAll}">My list</button><button class="chip" data-f="all" aria-pressed="${showAll}">Everyone</button></div>
+    </div>
+    ${list.length ? rows : `<div class="empty">${q ? 'Nothing matches your search.' : 'No messages yet.<br>Anything that arrives while you’re away shows up here.'}</div>`}
+    ${list.length > limit ? `<button class="chip more" id="more">Show ${Math.min(PAGE, list.length - limit)} more</button>` : ''}
+    <p class="label" style="text-align:center;margin:22px 16px 0">${data.keepDays > 0 ? `Messages are kept for ${data.keepDays} days` : 'Messages are kept until you clear them'}</p>`;
+  const qi = document.getElementById('q');
+  qi.oninput = () => { q = qi.value.trim(); limit = PAGE; renderList(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  document.getElementById('sbtn').onclick = () => { searching = !searching; if (!searching) q = ''; renderList(); if (searching) document.getElementById('q').focus(); };
+  $main.querySelectorAll('.chip[data-f]').forEach((b) => b.onclick = () => { showAll = b.dataset.f === 'all'; try { localStorage.setItem('inbox-all', showAll ? '1' : '0'); } catch {} limit = PAGE; renderList(); });
+  const more = document.getElementById('more'); if (more) more.onclick = () => { limit += PAGE; renderList(); };
+  $main.querySelectorAll('.row').forEach((r) => r.onclick = () => { threadLimit = THREAD_PAGE; location.hash = 'c=' + encodeURIComponent(r.dataset.k); });
+}
+
+function renderThread(key) {
+  let c = conversations().find((x) => x.key === key);
+  if (!c && q) { q = ''; c = conversations().find((x) => x.key === key); }
+  if (!c) { location.hash = ''; return; }
+  const msgs = c.msgs.slice(-threadLimit);
+  let lastDay = '', lastPreset = '';
+  const body = msgs.map((m) => {
+    let out = '';
+    const d = dayLabel(m.at); if (d !== lastDay) { out += `<div class="sep"><span>${d}</span></div>`; lastDay = d; lastPreset = ''; }
+    if (m.preset !== lastPreset) { out += `<div class="note">while you were <b style="color:${tone(m.preset)}">${esc(label(m.preset))}</b></div>`; lastPreset = m.preset; }
+    const replied = m.action.startsWith('replied') || m.action === 'would-reply';
+    return out + `<div class="bub">${c.group && m.sender ? `<span class="from">${esc(m.sender)}</span>` : ''}${m.kind ? `<span class="kind">${esc(m.kind)}</span>${m.text ? '\n' : ''}` : ''}${esc(m.text)}<span class="meta">${time(m.at)}${replied ? ' · auto-replied' : ''}</span></div>`;
+  }).join('');
+  $main.innerHTML = `
+    <div class="chathead">
+      <button class="iconbtn" id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span class="av" style="--c:${tone(c.last.preset)}">${esc(initials(c.name))}</span>
+      <span class="who"><b>${esc(c.name)}</b><span class="label">${c.msgs.length} message${c.msgs.length === 1 ? '' : 's'}${c.group ? ' · group' : ''}</span></span>
+    </div>
+    <div class="thread">
+      ${c.msgs.length > threadLimit ? '<button class="chip more" id="earlier">Show earlier</button>' : ''}
+      ${body}
+    </div>`;
+  document.getElementById('back').onclick = () => { location.hash = ''; };
+  const e = document.getElementById('earlier'); if (e) e.onclick = () => { threadLimit += THREAD_PAGE; renderThread(key); };
+  window.scrollTo(0, document.body.scrollHeight);
+}
+
+function render() {
+  if (!data) return;
+  const m = location.hash.match(/^#c=(.+)$/);
+  if (m) renderThread(decodeURIComponent(m[1])); else renderList();
+}
+
+async function load(first) {
+  try {
+    const r = await fetch('/inbox.json', { cache: 'no-store' });
+    if (r.status === 401) { location.href = '/login'; return; }
+    data = await r.json();
+    if (seenAt === undefined) { seenAt = data.seenAt; fetch('/inbox/seen', { method: 'POST' }).catch(() => {}); }
+    // Don't redraw while typing a search or reading a long thread.
+    if (first || (document.activeElement?.id !== 'q' && !location.hash)) render();
+  } catch (e) {
+    $main.innerHTML = `<div class="empty">Can’t reach your Mac (${esc(e.message)}).</div>`;
+  }
+}
+window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
+load(true);
+setInterval(() => { if (!document.hidden) load(false); }, 20_000);
+</script>
+</body>
+</html>

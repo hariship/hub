@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hub</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hub">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/theme.css?v=3">
+<style>
+  main { max-width: 360px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 16vh) 16px 40px; }
+  img { width: 56px; height: 56px; border-radius: 12px 3px 3px 3px; }
+  h1 { font-size: 28px; font-weight: 600; margin: 16px 0 4px; }
+  p { margin: 0 0 22px; }
+  input, button { width: 100%; font: inherit; padding: 12px 14px; border-radius: var(--lcars); }
+  input { border: 1px solid var(--line); background: var(--card); color: var(--ink); margin-bottom: 10px; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  button { border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer;
+    font: 600 12px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; padding: 14px; }
+  .err { color: var(--bad); font-size: 14px; min-height: 20px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icon-180.png" alt="">
+  <h1>Hub</h1>
+  <p class="label">Enter your hub password</p>
+  <form method="post" action="/login">
+    <input type="password" name="password" autocomplete="current-password" placeholder="Password" required autofocus>
+    <button type="submit">Log in</button>
+  </form>
+  <div class="err"><!--ERROR--></div>
+</main>
+</body>
+</html>
