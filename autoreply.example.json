@@ -14,5 +14,10 @@
   ],
   "groups": [
     "Project group"
-  ]
+  ],
+  "slack": {
+    "_comment": "Slack DMs: names that get the formal wording, and names never to auto-reply to.",
+    "formal": [],
+    "skip": []
+  }
 }

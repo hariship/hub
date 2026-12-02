@@ -66,6 +66,16 @@
   </section>
 
   <section class="group">
+    <span class="label">Slack auto-reply</span>
+    <div class="card">
+      <div class="seg" role="group" aria-label="Slack auto-reply">
+        <button data-smode="on">On</button><button data-smode="dryrun">Log only</button><button data-smode="off">Off</button>
+      </div>
+    </div>
+    <p class="note">Replies as you, to direct messages only, in a workspace where you're away. Never channels, group chats or threads.</p>
+  </section>
+
+  <section class="group">
     <span class="label">Limits</span>
     <div class="card" id="limits"></div>
   </section>
@@ -137,7 +147,8 @@ function stepper([key, title, help, min, max, step]) {
     <button data-k="${key}" data-d="${step}" aria-label="more">+</button></span></div>`;
 }
 function render() {
-  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === values.autoReply)));
+  document.querySelectorAll('.seg button[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === values.autoReply)));
+  document.querySelectorAll('.seg button[data-smode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.smode === values.slackAutoReply)));
   const lim = values.dailyLimit || 0;
   $('today').textContent = `Today: ${today} of ${lim} replies`;
   $('bar').style.width = lim ? Math.min(100, (today / lim) * 100) + '%' : '0';
@@ -158,7 +169,7 @@ function render() {
   $('unknown').onchange = (e) => save({ unknownNumbers: e.target.checked });
 }
 document.addEventListener('click', (e) => {
-  const seg = e.target.closest('.seg button'); if (seg) return save({ autoReply: seg.dataset.mode });
+  const seg = e.target.closest('.seg button'); if (seg) return save(seg.dataset.smode ? { slackAutoReply: seg.dataset.smode } : { autoReply: seg.dataset.mode });
   const b = e.target.closest('.step button'); if (!b) return;
   const k = b.dataset.k, inp = document.querySelector(`input[data-k="${k}"]`);
   const v = Math.min(+inp.dataset.max, Math.max(+inp.dataset.min, (+inp.value || 0) + Number(b.dataset.d)));

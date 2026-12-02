@@ -12,7 +12,22 @@ import { HUB_DIR, hubPath } from './paths.js';
 const { Client, LocalAuth } = wweb;
 const DIR = HUB_DIR;
 export const QR_FILE = path.join(DIR, 'whatsapp-qr.png');
-const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// Prefer a private "Chrome for Testing" in <data>/chrome (bin/install-chrome): macOS sees it as a
+// different app, so the hidden WhatsApp browser never hijacks your own Chrome's Dock icon.
+function findChrome() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const root = path.join(HUB_DIR, 'chrome', 'chrome');
+  try {
+    const builds = fs.readdirSync(root).filter((d) => d.startsWith('mac')).sort().reverse();
+    for (const b of builds) {
+      const exe = path.join(root, b, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing');
+      const exe64 = exe.replace('chrome-mac-arm64', 'chrome-mac-x64');
+      for (const e of [exe, exe64]) if (fs.existsSync(e)) return e;
+    }
+  } catch {}
+  return '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+}
+const CHROME = findChrome();
 
 let client = null;
 let state = 'off'; // off | starting | qr | syncing | ready | error

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Download a private "Chrome for Testing" for the hub's hidden WhatsApp browser.
+# macOS treats it as a separate app, so it never takes over your own Chrome.
+set -euo pipefail
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DATA="${HUB_DIR:-$REPO_DIR/.data}"
+case "$DATA" in /*) ;; *) DATA="$REPO_DIR/$DATA";; esac
+npx -y @puppeteer/browsers install chrome@stable --path "$DATA/chrome"
+echo "Installed. Restart the hub: bin/install-agent"

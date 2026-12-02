@@ -40,6 +40,10 @@
       "minutes": 0,
       "autoReply": "🚶 I've stepped away for a little while. Your message is logged, and I'll get back to you soon. Thanks for your patience!",
       "followUp": "🚶 Still away for a bit. Your new message is logged too."
+    },
+    "slackReply": {
+      "text": "Hey! Just stepped out for a bit, will get back to you soon.",
+      "formal": "Hi {name}, I've stepped out briefly and will get back to you shortly."
     }
   },
   "meeting": {
@@ -64,6 +68,10 @@
       "minutes": 60,
       "autoReply": "🗓️ I'm in a meeting until {until}. Your message is logged, and I'll get back to you right after. Thanks for your patience!",
       "followUp": "🗓️ Still in the meeting (until {until}). Your new message is logged too."
+    },
+    "slackReply": {
+      "text": "Hey! In a meeting till {until}, will get back to you right after.",
+      "formal": "Hi {name}, I'm in a meeting until {until} and will respond right after."
     }
   },
   "out": {
@@ -84,6 +92,10 @@
       "minutes": 0,
       "autoReply": "🔴 I'm out at the moment. Your message is logged, and I'll get back to you once I'm back. Thanks for understanding!",
       "followUp": "🔴 Still out. Your new message is logged too."
+    },
+    "slackReply": {
+      "text": "Hey! I'm out right now, will reply once I'm back.",
+      "formal": "Hi {name}, I'm out at the moment and will respond as soon as I'm back."
     }
   },
   "work-a": {
@@ -142,6 +154,10 @@
       "minutes": 0,
       "autoReply": "😴 I'm asleep right now. Your message is logged, and I'll get back to you in the morning. Take care!",
       "followUp": "😴 Still asleep. Your new message is logged too."
+    },
+    "slackReply": {
+      "text": "Hey! Signed off for the night, will reply first thing tomorrow.",
+      "formal": "Hi {name}, I've signed off for the day and will respond first thing tomorrow morning."
     }
   },
   "focus": {

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import * as slack from './slack.js';
 import * as whatsapp from './whatsapp.js';
+import * as slackReply from './slackreply.js';
 import * as calendar from './calendar.js';
 import * as auth from './auth.js';
 import { computeAutoEnd } from './autoend.js';
@@ -152,6 +153,7 @@ async function apply(name, opts = {}) {
   console.log(`[${state.at}] ${name} in ${state.totalMs}ms`, results.map((r) => `${r.target}=${r.ok === null ? 'pending' : r.ok ? 'ok' : r.error}`).join(' '));
 
   keepAwake(!!preset.keepAwake);
+  slackReply.setStatus(name, preset, { until: opts.endsAt, workspaces: slack.workspaces() });
   if (withWhatsApp) { waWanted = { name, endsAt: opts.endsAt }; drainWhatsApp(); }
   return state;
 }
@@ -277,6 +279,7 @@ async function handle(req, res) {
           inboxUnseen: whatsapp.enabled() ? inboxUnseen() : 0,
           diskFreeGB: diskFreeGB(),
           whatsapp: whatsapp.enabled() ? { ...whatsapp.status(), autoReply: whatsapp.autoReplyMode(), autoReplyLog: whatsapp.autoReplyLog.slice(0, 5) } : undefined,
+          slackAutoReply: { mode: settings.get('slackAutoReply'), log: slackReply.recent() },
           calendar: calendarOn() && calSnap ? {
             current: calSnap.current, next: calSnap.next, auto: !!cal.active, returnTo: cal.prev,
             sources: calSnap.sources.map(({ name, ok, error }) => ({ name, ok, error })),
@@ -364,6 +367,7 @@ tick();setInterval(tick,3000)</script>`);
         try { patch = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: 'send JSON' }); }
         try { settings.update(patch); } catch (e) { return send(res, 400, { error: e.message }); }
         console.log(`[hub] settings changed: ${Object.keys(patch).join(', ')}`);
+        if ('slackAutoReply' in patch) slackReply.modeChanged();
         if ('autoReply' in patch) whatsapp.autoReplySwitched().catch((e) => console.error('[whatsapp]', e.message));
         if ('inboxKeepDays' in patch || 'inboxMaxMessages' in patch) whatsapp.cleanupInbox();
         return send(res, 200, { values: settings.all(whatsapp.settingsFallbacks()), repliesToday: whatsapp.repliesToday(), whatsapp: whatsapp.status().state });
@@ -499,6 +503,10 @@ if (whatsapp.enabled() && state.preset && state.results?.some((r) => r.target ==
   drainWhatsApp();
 }
 // Restarted while away? Keep auto-replying for the current preset.
+if (state.preset && presets[state.preset]) {
+  slackReply.setStatus(state.preset, effectivePreset(state.preset, state.until ? Date.parse(state.until) : undefined),
+    { since: Date.parse(state.at) || Date.now(), until: state.until ? Date.parse(state.until) : null, workspaces: slack.workspaces() });
+}
 if (whatsapp.enabled() && state.preset && autoReplyFor(state.preset)) {
   // Use when the preset was pressed, so "in a meeting until …" doesn't shift on restart.
   whatsapp.setAutoReply(autoReplyFor(state.preset, Date.parse(state.at) || Date.now(), state.until ? Date.parse(state.until) : null)).catch((e) => console.error('[whatsapp] auto-reply resume', e.message));
@@ -509,6 +517,7 @@ function housekeeping() {
   try {
     const removed = whatsapp.cleanupInbox();
     whatsapp.cleanupGreeted();
+    slackReply.housekeeping();
     auth.cleanupSessions();
     const keepDays = settings.get('inboxKeepDays');
     if (removed) console.log(`[hub] inbox: cleared ${removed} message(s) older than ${keepDays} days`);

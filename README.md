@@ -1,8 +1,38 @@
 # Hub
 
 One key press → your availability is updated on **your Slack workspaces and WhatsApp**,
-with WhatsApp auto-replies while you're away, an inbox of what came in, automatic
-**Meeting** from your calendars, and a phone app. Everything runs on your Mac.
+with auto-replies while you're away, an inbox of what came in, automatic **Meeting** from
+your calendars, and a phone app. Everything runs on your Mac: no server, no subscription.
+
+<p align="center"><img src="docs/screenshot.png" width="300" alt="Hub on a phone: current status, and buttons for In, Away, Meeting, Out, Work and Sleep"></p>
+
+Why I built it: [Finally built the personal hub I kept putting off](https://blog.haripriya.org/post/finally-built-the-personal-hub-i-kept-putting-off).
+
+**What you get**
+- **One key, everywhere:** In, Away, Meeting, Out, Sleep… each sets Slack (several workspaces) and your WhatsApp About.
+- **Auto-replies while you're away:** WhatsApp to the people you choose; Slack DMs, as you, in your own words.
+- **Inbox:** everything that came in while you were away, in one list.
+- **Calendar:** switches to Meeting by itself and back after.
+- **Phone app:** a PWA over your private Tailscale network, password protected.
+- **Money (optional):** this month's spending from your bank's alert emails, read on your Mac only.
+
+## Quick start
+
+Needs macOS and Node 22+.
+
+```sh
+git clone https://github.com/hariship/hub && cd hub
+npm install
+cp .env.example .env                    # SLACK_WORKSPACES + each workspace's d cookie (see Slack below)
+cp presets.example.json presets.json    # your statuses and wording
+cp autoreply.example.json autoreply.json
+bin/install-agent                       # starts now and at every login
+open http://localhost:7777/app
+```
+
+Optional: WhatsApp (`WHATSAPP_ENABLED=1`, `bin/install-chrome`, then scan the QR at
+`localhost:7777/whatsapp`), hotkeys with skhd (`bin/gen-hotkeys`), and the phone app with
+`tailscale serve --bg 7778`. Details below.
 
 > **Unofficial.** Hub is a personal project, not affiliated with or endorsed by Slack, WhatsApp or Meta.
 > It drives WhatsApp Web through [whatsapp-web.js](https://github.com/pedroslopez/whatsapp-web.js), which
@@ -131,6 +161,15 @@ hub waits for `Retry-After` (~6 s).
   "Still in the meeting…" if the status is the same, "Update: she's asleep…" if it changed. After a fresh QR link there's a 30-minute grace period while contacts sync.
   Messages that arrive more than `AUTOREPLY_MAX_DELAY_MINUTES` (15) late, e.g. after the Mac slept,
   are logged but not answered, and duplicates are ignored.
+- **Slack auto-reply** (`SLACK_AUTOREPLY=off|dryrun|on`, or the Settings tab) answers **1:1 DMs only**, as you,
+  and only in a workspace where the current status is away (presence away or DND). Channels, group DMs,
+  threads and bots are never answered. Same 4-hour gap and late-message rule as WhatsApp. Wording per status
+  in `presets.json` → `slackReply: { text, formal }` (`{name}`, `{until}`); who gets the formal wording, or
+  no reply at all, in `autoreply.json` → `slack: { formal: [], skip: [] }`. It uses the same browser session
+  as status updates, so check your workplace's rules before turning it on.
+- **Own browser:** run `bin/install-chrome` once to give the hub a private "Chrome for Testing" in
+  `.data/chrome`. Without it the hub borrows your installed Chrome in hidden mode, and macOS can then treat
+  that hidden copy as "Chrome is open", so clicking Chrome in the Dock shows nothing. `CHROME_PATH` overrides both.
 - **Inbox:** `http://localhost:7777/inbox`, every message received while you're not In: a chat list
   (newest first, 15 at a time); tap one to read it. Stored only in `~/.hub/inbox.jsonl`.
   Messages are kept `INBOX_KEEP_DAYS` (default 30, `0` = forever), at most `INBOX_MAX_MESSAGES`
