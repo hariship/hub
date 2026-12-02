@@ -76,7 +76,7 @@
 <script>
 const PAGE = 15;          // conversations per "Show more"
 const THREAD_PAGE = 30;   // messages per "Show earlier"
-let data = null, showAll = false, q = '', limit = PAGE, threadLimit = THREAD_PAGE, seenAt = undefined, searching = false;
+let data = null, showAll = false, q = '', limit = PAGE, threadLimit = THREAD_PAGE, searching = false, openedAt = {};
 try { showAll = localStorage.getItem('inbox-all') === '1'; } catch {}
 
 const $main = document.getElementById('main');
@@ -94,6 +94,16 @@ const short = (d) => { const l = dayLabel(d); return l === 'Today' ? time(d) : l
 const initials = (n) => (n || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '#';
 const preview = (m) => (m.kind ? m.kind + (m.text ? ' · ' : '') : '') + (m.text || '').replace(/\s+/g, ' ');
 const label = (k) => data?.presets?.[k] || k;
+// When a conversation was last read: the later of "mark all read" and opening that conversation.
+const lastRead = (key) => Math.max(ms(data?.seen?.at || 0) || 0, ms(data?.seen?.chats?.[key] || 0) || 0);
+const unreadIn = (c) => c.msgs.filter((m) => m.action !== 'ignore' && ms(m.at) > lastRead(c.key)).length;
+async function markRead(chat) {
+  try {
+    const r = await fetch('/inbox/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(chat ? { chat } : {}) });
+    const j = await r.json(); data.seen = j.seen; setBadge(j.unseen);
+  } catch {}
+}
+function setBadge(n) { const b = document.getElementById('tab-unseen'); if (b) { b.hidden = !n; b.textContent = n; } }
 
 // One row per chat, newest first.
 function conversations() {
@@ -113,12 +123,13 @@ function conversations() {
 }
 
 function renderList() {
-  const seen = ms(seenAt || 0) || 0;
   const list = conversations();
+  const totalUnread = list.reduce((a, c) => a + unreadIn(c), 0);
+  setBadge(totalUnread);
   let lastDay = '';
   const rows = list.slice(0, limit).map((c) => {
     const d = dayLabel(c.last.at); const head = d !== lastDay ? `<div class="day label">${d}</div>` : ''; lastDay = d;
-    const fresh = c.msgs.filter((m) => ms(m.at) > seen).length;
+    const fresh = unreadIn(c);
     return `${head}<button class="row" data-k="${esc(c.key)}">
       <span class="av" style="--c:${tone(c.last.preset)}">${esc(initials(c.name))}</span>
       <span class="mid"><span class="name"><span>${esc(c.name)}</span>${c.group ? '<em class="grp">group</em>' : ''}</span>
@@ -131,7 +142,8 @@ function renderList() {
       <button class="iconbtn" id="sbtn" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button></div>
     <div class="controls">
       <input type="search" id="q" placeholder="Search names or messages" value="${esc(q)}" ${searching || q ? '' : 'hidden'}>
-      <div class="chips"><button class="chip" data-f="list" aria-pressed="${!showAll}">My list</button><button class="chip" data-f="all" aria-pressed="${showAll}">Everyone</button></div>
+      <div class="chips"><button class="chip" data-f="list" aria-pressed="${!showAll}">My list</button><button class="chip" data-f="all" aria-pressed="${showAll}">Everyone</button>
+        ${totalUnread ? `<button class="chip" id="allread" style="margin-left:auto">Mark all read</button>` : ''}</div>
     </div>
     ${list.length ? rows : `<div class="empty">${q ? 'Nothing matches your search.' : 'No messages yet.<br>Anything that arrives while you’re away shows up here.'}</div>`}
     ${list.length > limit ? `<button class="chip more" id="more">Show ${Math.min(PAGE, list.length - limit)} more</button>` : ''}
@@ -141,6 +153,7 @@ function renderList() {
   document.getElementById('sbtn').onclick = () => { searching = !searching; if (!searching) q = ''; renderList(); if (searching) document.getElementById('q').focus(); };
   $main.querySelectorAll('.chip[data-f]').forEach((b) => b.onclick = () => { showAll = b.dataset.f === 'all'; try { localStorage.setItem('inbox-all', showAll ? '1' : '0'); } catch {} limit = PAGE; renderList(); });
   const more = document.getElementById('more'); if (more) more.onclick = () => { limit += PAGE; renderList(); };
+  const ar = document.getElementById('allread'); if (ar) ar.onclick = async () => { await markRead(); renderList(); };
   $main.querySelectorAll('.row').forEach((r) => r.onclick = () => { threadLimit = THREAD_PAGE; location.hash = 'c=' + encodeURIComponent(r.dataset.k); });
 }
 
@@ -148,6 +161,8 @@ function renderThread(key) {
   let c = conversations().find((x) => x.key === key);
   if (!c && q) { q = ''; c = conversations().find((x) => x.key === key); }
   if (!c) { location.hash = ''; return; }
+  if (openedAt[key] === undefined) { openedAt[key] = lastRead(key); if (unreadIn(c)) markRead(key); }
+  const before = openedAt[key];
   const msgs = c.msgs.slice(-threadLimit);
   let lastDay = '', lastPreset = '';
   const body = msgs.map((m) => {
@@ -155,7 +170,7 @@ function renderThread(key) {
     const d = dayLabel(m.at); if (d !== lastDay) { out += `<div class="sep"><span>${d}</span></div>`; lastDay = d; lastPreset = ''; }
     if (m.preset !== lastPreset) { out += `<div class="note">while you were <b style="color:${tone(m.preset)}">${esc(label(m.preset))}</b></div>`; lastPreset = m.preset; }
     const replied = m.action.startsWith('replied') || m.action === 'would-reply';
-    return out + `<div class="bub">${c.group && m.sender ? `<span class="from">${esc(m.sender)}</span>` : ''}${m.kind ? `<span class="kind">${esc(m.kind)}</span>${m.text ? '\n' : ''}` : ''}${esc(m.text)}<span class="meta">${time(m.at)}${replied ? ' · auto-replied' : ''}</span></div>`;
+    return out + `<div class="bub"${ms(m.at) > before ? ' style="border-color:var(--new)"' : ''}>${c.group && m.sender ? `<span class="from">${esc(m.sender)}</span>` : ''}${m.kind ? `<span class="kind">${esc(m.kind)}</span>${m.text ? '\n' : ''}` : ''}${esc(m.text)}<span class="meta">${time(m.at)}${replied ? ' · auto-replied' : ''}</span></div>`;
   }).join('');
   $main.innerHTML = `
     <div class="chathead">
@@ -167,7 +182,7 @@ function renderThread(key) {
       ${c.msgs.length > threadLimit ? '<button class="chip more" id="earlier">Show earlier</button>' : ''}
       ${body}
     </div>`;
-  document.getElementById('back').onclick = () => { location.hash = ''; };
+  document.getElementById('back').onclick = () => { delete openedAt[key]; location.hash = ''; };
   const e = document.getElementById('earlier'); if (e) e.onclick = () => { threadLimit += THREAD_PAGE; renderThread(key); };
   window.scrollTo(0, document.body.scrollHeight);
 }
@@ -183,7 +198,6 @@ async function load(first) {
     const r = await fetch('/inbox.json', { cache: 'no-store' });
     if (r.status === 401) { location.href = '/login'; return; }
     data = await r.json();
-    if (seenAt === undefined) { seenAt = data.seenAt; fetch('/inbox/seen', { method: 'POST' }).catch(() => {}); }
     // Don't redraw while typing a search or reading a long thread.
     if (first || (document.activeElement?.id !== 'q' && !location.hash)) render();
   } catch (e) {

@@ -16,7 +16,7 @@ const num = (min, max) => (v) => {
 export const SCHEMA = {
   autoReply:          ['WHATSAPP_AUTOREPLY', 'off', (v) => { if (!['on', 'dryrun', 'off'].includes(v)) throw new Error('must be on, dryrun or off'); return v; }],
   dailyLimit:         ['AUTOREPLY_DAILY_LIMIT', 30, num(0, 1000)],        // 0 = no auto-replies at all
-  repeatAfterMinutes: ['AUTOREPLY_REPEAT_MINUTES', 120, num(5, 24 * 60)],
+  repeatAfterMinutes: ['AUTOREPLY_REPEAT_MINUTES', 240, num(5, 24 * 60)],
   replyDelayMin:      ['AUTOREPLY_DELAY_MIN_SECONDS', 3, num(0, 60)],
   replyDelayMax:      ['AUTOREPLY_DELAY_MAX_SECONDS', 8, num(0, 120)],
   lateMinutes:        ['AUTOREPLY_MAX_DELAY_MINUTES', 15, num(1, 24 * 60)],

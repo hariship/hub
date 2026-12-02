@@ -21,17 +21,27 @@ let qrOpened = false;
 let readyWaiters = [];
 // Auto-reply while away: { text, since, preset } or null.
 let autoReply = null;
-const replied = new Map(); // chatId -> time we last auto-replied
+// chatId -> { at, preset } of our last auto-reply. Kept across status changes, so someone
+// who keeps chatting isn't sent a fresh reply every time the status flips.
 // Saved to disk so a hub restart doesn't send everyone the same reply again.
+const replied = new Map();
 const REPLIED_FILE = hubPath('autoreply-replied.json');
-function saveReplied(preset) {
-  try { fs.writeFileSync(REPLIED_FILE, JSON.stringify({ preset, chats: Object.fromEntries(replied) })); } catch {}
+function saveReplied() {
+  try { fs.writeFileSync(REPLIED_FILE, JSON.stringify({ chats: Object.fromEntries(replied) })); } catch {}
 }
-function loadReplied(preset) {
+function loadReplied() {
   try {
     const j = JSON.parse(fs.readFileSync(REPLIED_FILE, 'utf8'));
-    if (j.preset === preset) for (const [k, t] of Object.entries(j.chats || {})) replied.set(k, t);
+    for (const [k, v] of Object.entries(j.chats || {})) {
+      replied.set(k, typeof v === 'number' ? { at: v, preset: j.preset } : v); // older file: plain times
+    }
   } catch {}
+}
+loadReplied();
+// Forget replies from before today: tomorrow everyone starts with the full message again.
+function forgetOld() {
+  const day = today();
+  for (const [k, v] of replied) if (new Date(v.at).toLocaleDateString('en-CA') !== day) replied.delete(k);
 }
 // The greeting (autoreply.json "greeting") only on a person's first auto-reply of the day (Mac's time zone).
 const GREETED_FILE = hubPath('autoreply-greeted.json');
@@ -175,15 +185,25 @@ export function start() {
       client = null; state = 'off'; detail = '';
       if (autoReply && autoReplyMode() !== 'off') setTimeout(() => ensureReady().catch((e) => console.error('[whatsapp] restart', e.message)), 3000);
     });
-  }).catch((e) => {
-    state = 'error'; detail = e.message; console.error('[whatsapp]', e);
+  }).catch(async (e) => {
+    // A failed start (e.g. no internet) leaves a dead client behind; drop it so the
+    // next press, or the retry below, starts fresh instead of waiting on it forever.
+    console.error('[whatsapp]', e);
+    const c = client; client = null;
+    try { await c?.destroy(); } catch {}
+    state = 'error'; detail = e.message;
     settle(e);
+    if (alwaysOn() || (autoReply && autoReplyMode() !== 'off')) {
+      console.log('[whatsapp] start failed; retrying in 60s');
+      setTimeout(() => { if (!client) start(); }, 60_000);
+    }
   });
 }
 
 export async function ensureReady() {
   clearTimeout(idleTimer);
   if (state === 'ready' && client) return;
+  if (state === 'error' && client) { const c = client; client = null; try { await c.destroy(); } catch {} }
   if (!client) start();
   if (state === 'qr') throw new Error('WhatsApp not linked: scan the QR from the menu bar');
   await new Promise((resolve, reject) => {
@@ -360,9 +380,10 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   } catch (e) { if (!selfTest) return record({ action: 'ignore', chat: name, reason: `contact lookup failed: ${e.message}` }); }
   // Your self chat shows up under both your number and a privacy id; count it once.
   const key = selfTest ? 'self' : chatId;
+  forgetOld();
   const last = replied.get(key);
-  if (last && Date.now() - last < repeatAfterMs()) {
-    return record({ action: 'skip', chat: name, reason: `replied ${Math.round((Date.now() - last) / 60_000)} min ago` });
+  if (last && Date.now() - last.at < repeatAfterMs()) {
+    return record({ action: 'skip', chat: name, reason: `replied ${Math.round((Date.now() - last.at) / 60_000)} min ago` });
   }
   const lateBy = Date.now() - msg.timestamp * 1000;
   if (!selfTest && lateBy > lateMs()) {
@@ -371,12 +392,14 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   if (!selfTest && repliesToday() >= settings.get('dailyLimit')) {
     return record({ action: 'logged', chat: name, reason: `daily limit reached (${settings.get('dailyLimit')} replies)` });
   }
-  // First reply in this status stretch → the full message; later ones (after the repeat window) → short follow-up.
-  let text = last && autoReply.followUp ? autoReply.followUp : autoReply.text;
+  // Today's first reply → the full message. Later ones (after the repeat window) are short:
+  // same status → follow-up ("Still in the meeting…"), new status → "Update: she's now …".
+  const changed = last && last.preset !== autoReply.preset;
+  let text = !last ? autoReply.text : changed ? (autoReply.changed || autoReply.text) : (autoReply.followUp || autoReply.text);
   const greet = rules().greeting;
   if (greet && !greetedToday(key)) text = `${greet}\n${text}`;
-  replied.set(key, Date.now());
-  saveReplied(autoReply.preset);
+  replied.set(key, { at: Date.now(), preset: autoReply.preset });
+  saveReplied();
   // While self-testing, real contacts are never messaged: they're treated as dry-run.
   const mode = process.env.WHATSAPP_AUTOREPLY_SELFTEST === '1' && !selfTest ? 'dryrun' : autoReplyMode();
   if (mode === 'dryrun') return record({ action: 'would-reply', chat: name, reason: why, text });
@@ -391,11 +414,10 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   try { await chat?.clearState(); } catch {}
   if (!selfTest) countReply();
   if (greet) markGreeted(key);
-  record({ action: last ? 'replied (follow-up)' : 'replied', chat: name, reason: why, text });
+  record({ action: !last ? 'replied' : changed ? 'replied (status changed)' : 'replied (follow-up)', chat: name, reason: why, text });
 }
 
 // Called on every preset change. cfg = { text, preset } to enable, null to disable.
-// resume: true after a hub restart — keep who we already replied to for this preset.
 // After the auto-reply switch changes: start Chrome if replies are now needed, or let it idle.
 // Values from autoreply.json that the Settings tab can override.
 export function settingsFallbacks() {
@@ -408,9 +430,8 @@ export async function autoReplySwitched() {
   else scheduleIdleStop();
 }
 
-export async function setAutoReply(cfg, { resume = false } = {}) {
-  replied.clear();
-  if (resume && cfg) loadReplied(cfg.preset); else saveReplied(cfg?.preset ?? null);
+export async function setAutoReply(cfg) {
+  forgetOld(); saveReplied();
   autoReply = cfg ? { ...cfg, since: Date.now() } : null;
   if (autoReply && autoReplyMode() !== 'off') { clearTimeout(idleTimer); await ensureReady(); }
   else scheduleIdleStop();

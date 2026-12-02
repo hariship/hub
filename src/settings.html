@@ -97,7 +97,7 @@
 // [key, title, help, min, max, step]
 const LIMITS = [
   ['dailyLimit', 'Replies per day', 'At most this many auto-replies a day, then messages are only logged.', 0, 1000, 5],
-  ['repeatAfterMinutes', 'Reply again after (min)', 'Someone who keeps writing gets another reply after this long.', 5, 1440, 15],
+  ['repeatAfterMinutes', 'Reply again after (min)', 'Someone who keeps writing gets one short reply after this long, even if your status changed in between.', 5, 1440, 15],
   ['replyDelayMin', 'Typing delay from (s)', 'Shows “typing…” for a random time between these two.', 0, 60, 1],
   ['replyDelayMax', 'Typing delay up to (s)', '', 0, 120, 1],
   ['lateMinutes', 'Skip if late by (min)', 'Messages that arrive this late (e.g. Mac was asleep) get no reply.', 1, 1440, 5],

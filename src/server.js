@@ -73,11 +73,21 @@ function effectivePreset(name, endsAt) {
   return p;
 }
 
+// Short note for someone who already got a reply under a different status, unless the
+// preset sets its own "changed" text: "🗓️ She's in a meeting until 3 PM. …" → "🗓️ Update: she's in a meeting until 3 PM. Your message is logged."
+export function changedText(full) {
+  if (!full) return null;
+  const m = full.match(/^(\P{L}*?)\s*(\p{L}.*?[.!?])(?:\s|$)/u);
+  if (!m) return full;
+  const [, lead, first] = m;
+  return `${lead ? lead + ' ' : ''}Update: ${first[0].toLowerCase()}${first.slice(1)} Your message is logged.`;
+}
 function autoReplyFor(name, since = Date.now(), endsAt = null) {
   const w = presets[name]?.whatsapp;
   if (!w?.autoReply) return null;
   const until = fmtTime(endsAt || since + (w.minutes || 60) * 60_000);
-  return { preset: name, text: w.autoReply.replace('{until}', until), followUp: w.followUp ? w.followUp.replace('{until}', until) : null };
+  const fill = (t) => (t ? t.replace('{until}', until) : null);
+  return { preset: name, text: fill(w.autoReply), followUp: fill(w.followUp), changed: fill(w.changed) || changedText(fill(w.autoReply)) };
 }
 
 async function drainWhatsApp() {
@@ -217,11 +227,17 @@ function diskFreeGB() {
   try { const st = fs.statfsSync(STATE_DIR); return Math.round((st.bavail * st.bsize) / 1e8) / 10; } catch { return null; }
 }
 const INBOX_SEEN_FILE = path.join(STATE_DIR, 'inbox-seen.json');
-function inboxSeenAt() { try { return JSON.parse(fs.readFileSync(INBOX_SEEN_FILE, 'utf8')).at; } catch { return null; } }
-// New messages from people on your list since you last opened the inbox (for the menu bar).
+// Read state: `at` = "mark all read" time, `chats` = when each conversation was last opened.
+function inboxSeen() {
+  try { const j = JSON.parse(fs.readFileSync(INBOX_SEEN_FILE, 'utf8')); return { at: j.at || null, chats: j.chats || {} }; }
+  catch { return { at: null, chats: {} }; }
+}
+const chatKey = (e) => (e.self ? '__self' : e.chat);
+function lastRead(seen, key) { return Math.max(Date.parse(seen.at || 0) || 0, Date.parse(seen.chats[key] || 0) || 0); }
+// Unread messages from people on your list (badges on the Inbox tab and the menu bar).
 function inboxUnseen() {
-  const seen = Date.parse(inboxSeenAt() || 0) || 0;
-  return whatsapp.readInbox().filter((e) => e.action !== 'ignore' && !e.self && Date.parse(e.at) > seen).length;
+  const seen = inboxSeen();
+  return whatsapp.readInbox().filter((e) => e.action !== 'ignore' && !e.self && Date.parse(e.at) > lastRead(seen, chatKey(e))).length;
 }
 
 function send(res, code, body) {
@@ -293,7 +309,7 @@ tick();setInterval(tick,3000)</script>`);
       }
       if (req.method === 'GET' && url.pathname === '/inbox.json') {
         return send(res, 200, {
-          entries: whatsapp.readInbox(), seenAt: inboxSeenAt(), keepDays: whatsapp.inboxSettings().keepDays,
+          entries: whatsapp.readInbox(), seen: inboxSeen(), keepDays: whatsapp.inboxSettings().keepDays,
           current: { preset: state.preset, label: state.label, at: state.at },
           presets: Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v.label])),
           colors: Object.fromEntries(Object.entries(presets).map(([k, v]) => [k, v.color || null])),
@@ -353,8 +369,14 @@ tick();setInterval(tick,3000)</script>`);
         return send(res, 200, { values: settings.all(whatsapp.settingsFallbacks()), repliesToday: whatsapp.repliesToday(), whatsapp: whatsapp.status().state });
       }
       if (req.method === 'POST' && url.pathname === '/inbox/seen') {
-        fs.writeFileSync(INBOX_SEEN_FILE, JSON.stringify({ at: new Date().toISOString() }));
-        return send(res, 200, { ok: true });
+        // {chat: "<name>"} marks one conversation read; no body marks everything read.
+        let body = {}; try { body = JSON.parse((await readBody(req)) || '{}'); } catch {}
+        const seen = inboxSeen(), now = new Date().toISOString();
+        if (body.chat) seen.chats[String(body.chat).slice(0, 200)] = now;
+        else { seen.at = now; seen.chats = {}; }
+        fs.writeFileSync(INBOX_SEEN_FILE, JSON.stringify(seen));
+        refreshMenuBar();
+        return send(res, 200, { seen, unseen: inboxUnseen() });
       }
       if (req.method === 'GET' && url.pathname === '/whatsapp/debug') {
         return send(res, 200, await whatsapp.debugShot(path.join(STATE_DIR, 'whatsapp-debug.png')));
@@ -479,7 +501,7 @@ if (whatsapp.enabled() && state.preset && state.results?.some((r) => r.target ==
 // Restarted while away? Keep auto-replying for the current preset.
 if (whatsapp.enabled() && state.preset && autoReplyFor(state.preset)) {
   // Use when the preset was pressed, so "in a meeting until …" doesn't shift on restart.
-  whatsapp.setAutoReply(autoReplyFor(state.preset, Date.parse(state.at) || Date.now(), state.until ? Date.parse(state.until) : null), { resume: true }).catch((e) => console.error('[whatsapp] auto-reply resume', e.message));
+  whatsapp.setAutoReply(autoReplyFor(state.preset, Date.parse(state.at) || Date.now(), state.until ? Date.parse(state.until) : null)).catch((e) => console.error('[whatsapp] auto-reply resume', e.message));
 }
 // ---- housekeeping ---------------------------------------------------------
 // At start and once a day: clear old inbox messages, old greetings and expired phone logins.
