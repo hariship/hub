@@ -102,7 +102,7 @@ wording and workspace names stay private). Each preset sets:
 | `then` | what to switch to when it ends: a preset name, or `"previous"` (default) |
 | `slack` | Slack status text, emoji, presence, Do Not Disturb minutes, expiry, the same for every workspace |
 | `slackByWorkspace` | per-workspace Slack settings instead, e.g. "working" in one, "away" in the other |
-| `whatsapp` | About text and emoji, `autoReply` (first reply of the day), `followUp` (later replies, same status) and optional `changed` (later replies after a status change; made from `autoReply` if left out); `{until}` = end time |
+| `whatsapp` | About text and emoji, `autoReply` (first reply of the day) and optional `changed` (the reply after a status change; made from `autoReply` if left out); `{until}` = end time |
 
 The example ships with **In, Away, Meeting** (ends after 60 min), **Out, Work A** (working in one
 workspace, away in the other), **Sleep** (until 09:00, then In) and **Personal work**. Restart the hub after editing.
@@ -156,14 +156,18 @@ hub waits for `Retry-After` (~6 s).
 - **Auto-reply** (`WHATSAPP_AUTOREPLY=off|dryrun|on`, or the Settings tab) only answers incoming messages from
   `autoreply.json`: exact names, name prefixes (spaces ignored, so `Team|` matches `Team | Alex`),
   groups, and your self chat. The `greeting` is added to a person's first reply of the day. Unknown numbers are off by default (WhatsApp hides many senders behind
-  privacy ids, so saved contacts can look unknown). Each chat gets the full reply once a day,
-  then at most one short reply every 4 hours (`repeatAfterMinutes`), even across status changes:
-  "Still in the meeting…" if the status is the same, "Update: she's asleep…" if it changed. After a fresh QR link there's a 30-minute grace period while contacts sync.
+  privacy ids, so saved contacts can look unknown). Each chat gets one reply per status per day:
+  nothing more while the status stays the same, and one short `changed` reply after a status change
+  (at least 4 hours apart, `repeatAfterMinutes`). A reply that names an end time that has passed is never sent.
+  No auto-replies for 15 minutes after you send a WhatsApp message yourself (`activePauseMinutes`),
+  so people you're chatting with don't get one. If whatsapp-web.js can't show a QR for a new link,
+  the hub reads it off the WhatsApp page and shows it at `/whatsapp`. After a fresh QR link there's a 30-minute grace period while contacts sync.
   Messages that arrive more than `AUTOREPLY_MAX_DELAY_MINUTES` (15) late, e.g. after the Mac slept,
   are logged but not answered, and duplicates are ignored.
 - **Slack auto-reply** (`SLACK_AUTOREPLY=off|dryrun|on`, or the Settings tab) answers **1:1 DMs only**, as you,
   and only in a workspace where the current status is away (presence away or DND). Channels, group DMs,
-  threads and bots are never answered. Same 4-hour gap and late-message rule as WhatsApp. Wording per status
+  threads and bots are never answered. Same once-per-status rule, 4-hour gap and late-message rule as WhatsApp. Failed status updates
+  (no internet) are retried every minute until they work or the status changes. Wording per status
   in `presets.json` → `slackReply: { text, formal }` (`{name}`, `{until}`); who gets the formal wording, or
   no reply at all, in `autoreply.json` → `slack: { formal: [], skip: [] }`. It uses the same browser session
   as status updates, so check your workplace's rules before turning it on.

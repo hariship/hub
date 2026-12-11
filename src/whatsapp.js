@@ -151,6 +151,10 @@ export function start() {
   client.on('message', (msg) => onIncoming(msg).catch((e) => console.error('[whatsapp] auto-reply', e)));
   // Your own "Message yourself" chat (handy for testing). Messages you send there come
   // from you, so they need message_create; once-per-status-change prevents reply loops.
+  // You sending a message (from your phone or anywhere) means you're around: note it.
+  client.on('message_create', (msg) => {
+    if (msg.fromMe && !recentlySent.has(msg.body)) lastMine = Date.now();
+  });
   client.on('message_create', async (msg) => {
     if (!msg.fromMe || !rules().selfChat || msg.body?.startsWith('/autoreply-test')) return;
     try {
@@ -191,6 +195,7 @@ export function start() {
     if (alwaysOn() && reason !== 'LOGOUT') setTimeout(start, 5000);
   });
 
+  watchForQr(client);
   client.initialize().then(() => {
     // If Chrome dies underneath us (killed, crashed), don't keep claiming "ready".
     const c = client;
@@ -203,6 +208,8 @@ export function start() {
   }).catch(async (e) => {
     // A failed start (e.g. no internet) leaves a dead client behind; drop it so the
     // next press, or the retry below, starts fresh instead of waiting on it forever.
+    // Logged out: the page is showing a QR. Keep it open so you can scan it (watchForQr).
+    if (linking && client) { console.log('[whatsapp] not linked: scan the QR at /whatsapp'); return; }
     console.error('[whatsapp]', e);
     const c = client; client = null;
     try { await c?.destroy(); } catch {}
@@ -213,6 +220,40 @@ export function start() {
       setTimeout(() => { if (!client) start(); }, 60_000);
     }
   });
+}
+
+// whatsapp-web.js can hang on WhatsApp's newer login page instead of emitting 'qr'.
+// So we look at the page ourselves: if it shows a QR, save a picture of it for /whatsapp;
+// once it's scanned, start over so the library loads the now-linked session.
+let linking = false;
+function watchForQr(c) {
+  linking = false;
+  const t = setInterval(async () => {
+    if (client !== c) return clearInterval(t);
+    if (state === 'ready' || state === 'syncing') return clearInterval(t);
+    try {
+      const qr = await c.pupPage?.$('div[data-ref] canvas, canvas[aria-label*="QR" i], canvas[aria-label*="scan" i]');
+      if (qr) {
+        await qr.screenshot({ path: QR_FILE });
+        if (!linking) {
+          linking = true; sawQr = true; state = 'qr';
+          detail = 'not linked: scan the QR (menu bar → WhatsApp)';
+          console.log(`[whatsapp] QR ready: ${QR_FILE}`);
+          settle(new Error('WhatsApp not linked: scan the QR from the menu bar'));
+          if (!qrOpened) { qrOpened = true; execFile('open', [`http://127.0.0.1:${process.env.PORT || 7777}/whatsapp`]); }
+        }
+      } else if (linking && (await c.pupPage?.$('#pane-side, [data-icon="chat"], progress'))) {
+        // Scanned: restart with the linked session.
+        clearInterval(t);
+        console.log('[whatsapp] QR scanned; starting again with the new link');
+        linking = false; state = 'starting'; detail = 'linked, loading';
+        fs.rmSync(QR_FILE, { force: true });
+        client = null;
+        try { await c.destroy(); } catch {}
+        start();
+      }
+    } catch {}
+  }, 2500);
 }
 
 export async function ensureReady() {
@@ -328,6 +369,9 @@ function note(entry) {
 const seenIds = new Set();
 // Messages that reach us this late (laptop was asleep/offline) are logged but not auto-replied:
 // "in a meeting until 4 PM" sent at 7 PM would be wrong.
+// When you last sent a message yourself. Auto-replies pause for a while after that.
+let lastMine = 0;
+const youreActive = () => Date.now() - lastMine < settings.get('activePauseMinutes') * 60_000;
 const lateMs = () => settings.get('lateMinutes') * 60_000;
 
 // Daily cap on auto-replies (Settings tab, default 30): a safety net so it never behaves like a bulk sender.
@@ -397,12 +441,22 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   const key = selfTest ? 'self' : chatId;
   forgetOld();
   const last = replied.get(key);
+  // One reply per person per status per day: write again only when your status has changed.
+  if (last && last.preset === autoReply.preset) {
+    return record({ action: 'skip', chat: name, reason: 'already told them today, status unchanged' });
+  }
   if (last && Date.now() - last.at < repeatAfterMs()) {
     return record({ action: 'skip', chat: name, reason: `replied ${Math.round((Date.now() - last.at) / 60_000)} min ago` });
   }
   const lateBy = Date.now() - msg.timestamp * 1000;
   if (!selfTest && lateBy > lateMs()) {
     return record({ action: 'logged', chat: name, reason: `arrived ${Math.round(lateBy / 60_000)} min late, no auto-reply` });
+  }
+  if (autoReply.expiresAt && Date.now() >= autoReply.expiresAt) {
+    return record({ action: 'logged', chat: name, reason: 'the reply names a time that has passed, not sent' });
+  }
+  if (!selfTest && youreActive()) {
+    return record({ action: 'logged', chat: name, reason: "you're using WhatsApp, no auto-reply" });
   }
   if (!selfTest && repliesToday() >= settings.get('dailyLimit')) {
     return record({ action: 'logged', chat: name, reason: `daily limit reached (${settings.get('dailyLimit')} replies)` });
@@ -425,6 +479,11 @@ async function onIncoming(msg, { selfTest = false } = {}) {
   let chat = null;
   try { chat = await msg.getChat(); await chat.sendStateTyping(); } catch {}
   await sleep(wait);
+  if (!selfTest && youreActive()) { // you replied while we were "typing"
+    try { await chat?.clearState(); } catch {}
+    replied.delete(key); saveReplied();
+    return record({ action: 'logged', chat: name, reason: "you're using WhatsApp, no auto-reply" });
+  }
   await client.sendMessage(chatId, text);
   try { await chat?.clearState(); } catch {}
   if (!selfTest) countReply();

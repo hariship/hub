@@ -112,10 +112,13 @@ async function maybeReply(ws, channel, msg) {
   if (listed(r.skip, p)) return note({ ...base, action: 'skip', reason: 'on the skip list' });
   const key = `${ws}:${msg.user}`;
   const last = replied[key];
+  if (last && last.preset === active.preset && new Date(last.at).toDateString() === new Date().toDateString()) return note({ ...base, action: 'skip', reason: 'already told them today, status unchanged' });
   const gap = settings.get('repeatAfterMinutes') * 60_000;
   if (last && Date.now() - last.at < gap) return note({ ...base, action: 'skip', reason: `replied ${Math.round((Date.now() - last.at) / 60_000)} min ago` });
   const lateBy = Date.now() - Number(msg.ts) * 1000;
   if (lateBy > settings.get('lateMinutes') * 60_000) return note({ ...base, action: 'logged', reason: `${Math.round(lateBy / 60_000)} min old, no reply` });
+
+  if (active.until && Date.now() >= active.until) return note({ ...base, action: 'logged', reason: 'status end time has passed, no reply' });
 
   const formal = listed(r.formal, p);
   let text = (formal ? active.formal : active.text).replaceAll('{name}', p.first);

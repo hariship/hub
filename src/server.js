@@ -86,9 +86,12 @@ export function changedText(full) {
 function autoReplyFor(name, since = Date.now(), endsAt = null) {
   const w = presets[name]?.whatsapp;
   if (!w?.autoReply) return null;
-  const until = fmtTime(endsAt || since + (w.minutes || 60) * 60_000);
+  const untilAt = endsAt || since + (w.minutes || 60) * 60_000;
+  const until = fmtTime(untilAt);
   const fill = (t) => (t ? t.replace('{until}', until) : null);
-  return { preset: name, text: fill(w.autoReply), followUp: fill(w.followUp), changed: fill(w.changed) || changedText(fill(w.autoReply)) };
+  // Wording that names a time is never sent once that time has passed.
+  const expiresAt = [w.autoReply, w.followUp, w.changed].some((t) => t?.includes('{until}')) ? untilAt : null;
+  return { preset: name, expiresAt, text: fill(w.autoReply), followUp: fill(w.followUp), changed: fill(w.changed) || changedText(fill(w.autoReply)) };
 }
 
 async function drainWhatsApp() {
@@ -100,10 +103,7 @@ async function drainWhatsApp() {
     try { await whatsapp.ensureReady(); } catch {}
     if (waWanted) continue;
     const w = effectivePreset(name, endsAt).whatsapp;
-    const r = await runTarget('whatsapp', async () => {
-      await whatsapp.setAbout(w.about, w.emoji, w.minutes);
-      await whatsapp.setAutoReply(autoReplyFor(name, Date.now(), endsAt));
-    });
+    const r = await runTarget('whatsapp', () => whatsapp.setAbout(w.about, w.emoji, w.minutes));
     if (waWanted) continue; // superseded by a newer press; apply that instead
     if (state.preset === name) {
       state.results = state.results.map((x) => (x.target === 'whatsapp' ? r : x));
@@ -154,6 +154,8 @@ async function apply(name, opts = {}) {
 
   keepAwake(!!preset.keepAwake);
   slackReply.setStatus(name, preset, { until: opts.endsAt, workspaces: slack.workspaces() });
+  // The reply wording switches right away, even if WhatsApp itself is slow or offline.
+  if (withWhatsApp) whatsapp.setAutoReply(autoReplyFor(name, Date.now(), opts.endsAt)).catch((e) => console.error('[whatsapp] auto-reply', e.message));
   if (withWhatsApp) { waWanted = { name, endsAt: opts.endsAt }; drainWhatsApp(); }
   return state;
 }
@@ -173,6 +175,35 @@ function queueApply(name, opts) {
   const run = busy.then(() => apply(name, opts));
   busy = run.catch(() => {});
   return run;
+}
+
+// Updates that failed because of the network are tried again until they work or the status changes.
+// Other errors (expired cookie, not linked) need you, so they are left alone.
+const NETWORK_ERROR = /fetch failed|timed out|timeout|aborted|didn't load|ERR_[A-Z_]+|ENOTFOUND|ECONN|EAI_AGAIN|ENETUNREACH/i;
+export const canRetry = (r) => r.ok === false && NETWORK_ERROR.test(r.error || '');
+async function retryFailed() {
+  const name = state.preset;
+  if (!presets[name] || state.pending || !state.results?.some(canRetry)) return;
+  const endsAt = state.until ? Date.parse(state.until) : undefined;
+  if (endsAt && Date.now() >= endsAt) return; // about to change anyway
+  const gone = endsAt ? 0 : Math.floor((Date.now() - Date.parse(state.at)) / 60_000);
+  const left = (m) => (m > 0 ? m - gone : m); // a 60 min status retried after 20 min runs 40 more
+  const preset = effectivePreset(name, endsAt);
+  for (const old of state.results.filter((r) => canRetry(r) && r.target.startsWith('slack:'))) {
+    const ws = old.target.slice(6);
+    const base = preset.slackByWorkspace?.[ws] ?? preset.slack;
+    if (!base || (base.expireMinutes > 0 && left(base.expireMinutes) <= 0)) continue;
+    const r = await runTarget(old.target, () => slack.applyPreset(ws, { ...base, expireMinutes: left(base.expireMinutes), dndMinutes: Math.max(0, left(base.dndMinutes || 0)) }));
+    state.results = state.results.map((x) => (x.target === r.target ? r : x));
+    if (r.ok) console.log(`[hub] retry: ${name} ${r.target}=ok`);
+  }
+  const w = preset.whatsapp;
+  if (w && whatsapp.enabled() && !waRunning && state.results.some((r) => r.target === 'whatsapp' && canRetry(r)) && !(w.minutes > 0 && left(w.minutes) <= 0)) {
+    waWanted = { name, endsAt: endsAt ?? (w.minutes > 0 ? Date.parse(state.at) + w.minutes * 60_000 : undefined) };
+    drainWhatsApp();
+  }
+  saveState();
+  refreshMenuBar();
 }
 
 // ---- calendar → Meeting ---------------------------------------------------
@@ -548,6 +579,15 @@ setInterval(() => {
   console.log(`[hub] ${state.preset} ended at ${fmtTime(e.at)} → ${e.then}`);
   queueApply(e.then, { source: 'auto-end' }).then(refreshMenuBar).catch((err) => console.error('[hub] auto-end', err.message));
 }, 30_000);
+
+// Retries share the queue with presses, so they can't overwrite a newer status.
+let retrying = false;
+setInterval(() => {
+  if (retrying || !state.results?.some(canRetry)) return;
+  retrying = true;
+  const run = busy.then(retryFailed).catch((e) => console.error('[hub] retry', e.message)).finally(() => { retrying = false; });
+  busy = run;
+}, 60_000);
 
 // Check the calendar every 30 s (iCal feeds are re-downloaded at most every 2 min).
 if (calendarOn()) console.log(`[calendar] watching: ${[...calendar.icsSources().map((x) => x.name), ...(fs.existsSync(calendar.MAC_FILE) ? ['mac'] : [])].join(', ')}`);

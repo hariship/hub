@@ -20,6 +20,7 @@ export const SCHEMA = {
   repeatAfterMinutes: ['AUTOREPLY_REPEAT_MINUTES', 240, num(5, 24 * 60)],
   replyDelayMin:      ['AUTOREPLY_DELAY_MIN_SECONDS', 3, num(0, 60)],
   replyDelayMax:      ['AUTOREPLY_DELAY_MAX_SECONDS', 8, num(0, 120)],
+  activePauseMinutes: ['AUTOREPLY_ACTIVE_PAUSE_MINUTES', 15, num(0, 24 * 60)],
   lateMinutes:        ['AUTOREPLY_MAX_DELAY_MINUTES', 15, num(1, 24 * 60)],
   unknownNumbers:     [null, false, (v) => v === true || v === 'true'],
   inboxKeepDays:      ['INBOX_KEEP_DAYS', 30, num(0, 3650)],             // 0 = keep forever
