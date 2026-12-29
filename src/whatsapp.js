@@ -130,7 +130,8 @@ export function start() {
   state = 'starting'; detail = '';
   client = new Client({
     authStrategy: new LocalAuth({ dataPath: path.join(DIR, 'whatsapp') }),
-    puppeteer: { executablePath: CHROME, headless: true, args: ['--no-first-run'] },
+    // OmniboxEverywhere puts a search icon in the macOS menu bar, even when headless.
+    puppeteer: { executablePath: CHROME, headless: true, args: ['--no-first-run', '--disable-features=OmniboxEverywhere'] },
   });
 
   client.on('qr', async (qr) => {
