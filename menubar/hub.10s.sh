@@ -26,20 +26,23 @@ label=$(echo "$s" | $JQ -r '.label // "—"')
 pending=$(echo "$s" | $JQ -r '.pending // empty')
 nfail=$(echo "$s" | $JQ '[.results[]? | select(.ok == false)] | length')
 unseen=$(echo "$s" | $JQ -r '.inboxUnseen // 0')
-badge=""; [[ "$unseen" -gt 0 ]] && badge=" 📥$unseen"
+# Kept short: on notched MacBooks an item that reaches the notch is hidden by macOS.
+shown="$unseen"; [[ "$unseen" -gt 99 ]] && shown="99+"
+badge=""; [[ "$unseen" -gt 0 ]] && badge=" $shown"
 disk=$(echo "$s" | $JQ -r '.diskFreeGB // empty')
 lowdisk=""; [[ -n "$disk" ]] && awk "BEGIN{exit !($disk < 2)}" && lowdisk=1
 [[ -n "$lowdisk" ]] && badge="$badge 💾"
 
 if [[ -n "$pending" ]]; then
-  echo "⏳ $(echo "$pending" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+  echo "⏳"
 elif [[ "$nfail" -gt 0 ]]; then
-  echo "$(icon "$preset") $label$badge ⚠️ | color=#ffb347"
+  echo "$(icon "$preset")$badge ⚠️ | color=#ffb347"
 else
-  echo "$(icon "$preset") $label$badge"
+  echo "$(icon "$preset")$badge"
 fi
 
 echo "---"
+echo "$(icon "$preset") $label${pending:+ (switching to $pending…)}"
 [[ -n "$lowdisk" ]] && echo "💾 Disk low: ${disk} GB free (WhatsApp and the inbox need space) | color=#ff6b6b"
 echo "$s" | $JQ -r 'select(.autoEnd) | "⏱ Until " + (.autoEnd.at | sub("\\.[0-9]+Z$";"Z") | fromdate | strflocaltime("%-I:%M %p")) + ", then " + .autoEnd.then + " | size=12 color=#4fc3f7"'
 echo "$s" | $JQ -r 'select(.at) | "Set at " + (.at | sub("\\.[0-9]+Z$";"Z") | fromdate | strflocaltime("%-I:%M %p")) + " | size=12 color=#888888"'
